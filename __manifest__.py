@@ -1,17 +1,24 @@
 {
-    'name': 'Brewery DRM — Comptabilité matière brasserie',
+    'name': 'Brewery DRM',
     'version': '19.0.1.0.0',
-    'summary': 'Génération de la Déclaration Récapitulative Mensuelle (DRM) pour les douanes françaises',
+    'summary': 'Comptabilité matière & DRM brasserie — Douanes françaises',
     'description': """
-        Module de comptabilité matière pour brasseries artisanales.
-        - Catégories d'accise configurables (tranches de degré alcoométrique)
-        - Suivi des emplacements par zone douanière (suspensif / acquitté)
-        - Calcul automatique des DRM mensuelles depuis les mouvements de stock
-        - Export Excel au format DRM douanes françaises
+Gestion de la Déclaration Récapitulative Mensuelle (DRM) pour les brasseries artisanales françaises.
+
+Fonctionnalités :
+- Catégories d'accise configurables (tranches de degré alcoométrique)
+- Suivi des emplacements par zone douanière (suspensif HD / droits acquittés DA)
+- Calcul automatique des DRM mensuelles depuis les mouvements de stock Odoo
+- Traçabilité des lots par fermenteur et par format de bouteille
+- Export Excel au format comptabilité matière (conforme CIEL / douanes françaises)
+
+Formule bière France : DA (€) = HL × degré × taux (€/hl/degré)
     """,
-    'author': 'Votre Brasserie',
+    'author': 'ioleTo',
+    'website': 'https://ioleto.fr',
     'license': 'LGPL-3',
     'category': 'Manufacturing',
+    'sequence': 1,
     'depends': ['stock', 'mrp', 'mail'],
     'data': [
         'security/ir.model.access.csv',
@@ -21,6 +28,8 @@
         'views/brewery_drm_period_views.xml',
         'views/menu.xml',
     ],
+    'images': ['static/description/icon.png'],
     'installable': True,
-    'application': False,
+    'application': True,
+    'lang': 'fr_FR',
 }
