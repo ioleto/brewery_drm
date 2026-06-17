@@ -43,6 +43,7 @@
                     </group>
                     <group>
                         <group string="Fiscalité">
+                            <field name="libelle_fiscal_dti"/>
                             <field name="rate_per_hl_degree" digits="[10,4]"
                                    help="Taux en euros par hectolitre d'alcool pur — à mettre à jour chaque année"/>
                         </group>

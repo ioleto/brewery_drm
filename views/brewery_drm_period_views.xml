@@ -44,6 +44,10 @@
                             class="btn-primary"
                             confirm="Valider la DRM la rend non modifiable. Continuer ?"
                             invisible="state != 'computed'"/>
+                    <button name="action_export_dti" string="📤 Export DTI+ (CIEL)" type="object"
+                            class="btn-success"
+                            invisible="state not in ('validated', 'exported')"
+                            help="Génère le fichier XML DTI+ à importer sur pro.douane.gouv.fr (CIEL)"/>
                     <button name="action_export_excel" string="Exporter Excel" type="object"
                             class="btn-secondary"
                             invisible="state not in ('validated', 'exported')"/>

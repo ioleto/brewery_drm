@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_res_company_brewery_form" model="ir.ui.view">
+        <field name="name">res.company.brewery.form</field>
+        <field name="model">res.company</field>
+        <field name="inherit_id" ref="base.view_company_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Contributions indirectes" name="accise">
+                    <group string="CIEL — Douanes françaises">
+                        <field name="numero_agrement_accise"
+                               placeholder="Ex : FR00012345678"
+                               help="Numéro d'agrément d'entrepositaire agréé (13 caractères). Obligatoire pour l'export DTI+."/>
+                    </group>
+                    <div class="text-muted">
+                        <p>
+                            Le numéro d'agrément (ou numéro d'accises) figure sur votre
+                            agrément d'entrepositaire agréé délivré par votre bureau de douane.
+                            Format : 2 lettres (code pays) + 11 alphanumériques.
+                            Exemple : <strong>FR00012345678</strong>
+                        </p>
+                    </div>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

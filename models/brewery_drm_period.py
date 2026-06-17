@@ -160,6 +160,15 @@ class BreweryDrmPeriod(models.Model):
         self._check_state(['computed', 'validated'])
         self.write({'state': 'draft'})
 
+    def action_export_dti(self):
+        """Génère le fichier XML DTI+ pour import dans CIEL (douanes françaises)."""
+        self._check_state(['validated', 'exported'])
+        self.write({
+            'state': 'exported',
+            'exported_on': fields.Datetime.now(),
+        })
+        return self.env['brewery.drm.dti'].action_export(self)
+
     def action_export_excel(self):
         """Génère et télécharge le fichier Excel DRM."""
         self._check_state(['validated', 'exported'])

@@ -26,6 +26,7 @@ Formule bière France : DA (€) = HL × degré × taux (€/hl/degré)
         'views/product_template_views.xml',
         'views/stock_location_views.xml',
         'views/brewery_drm_period_views.xml',
+        'views/res_company_views.xml',
         'views/menu.xml',
     ],
     'images': ['static/description/icon.png'],

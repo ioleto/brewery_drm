@@ -7,3 +7,5 @@ access_brewery_drm_line_user,brewery.drm.line user,model_brewery_drm_line,base.g
 access_brewery_drm_line_manager,brewery.drm.line manager,model_brewery_drm_line,base.group_system,1,1,1,1
 access_brewery_drm_compute_wizard,brewery.drm.compute.wizard,model_brewery_drm_compute_wizard,base.group_system,1,1,1,1
 access_brewery_drm_excel,brewery.drm.excel,model_brewery_drm_excel,base.group_system,1,1,1,1
+access_brewery_drm_dti,brewery.drm.dti,model_brewery_drm_dti,base.group_system,1,1,1,1
+access_res_company_brewery,res.company.brewery,model_res_company,base.group_system,1,1,0,0

@@ -48,6 +48,23 @@ class BreweryExciseCategory(models.Model):
              'Ex : 4,12 pour les petites brasseries ≤ 200 000 hl en 2026.\n'
              'À mettre à jour chaque année (arrêté publié au JO fin décembre).',
     )
+    libelle_fiscal_dti = fields.Selection(
+        selection=[
+            # Bières (libellés XSD v1.0.24)
+            ('BIERE_PETITE_BRASSERIE',          'Bière petite brasserie (≤ 200 000 hl)'),
+            ('BIERE_PETITE_BRASSERIE_INF_2_8',  'Bière petite brasserie ≤ 2,8°'),
+            ('BIERE_PETITE_BRASSERIE_INF_8_5',  'Bière petite brasserie ≤ 8,5°'),
+            ('BIERE_AUTRE',                     'Bière (autre brasserie)'),
+            ('BIERE_AUTRE_INF_2_8',             'Bière autre brasserie ≤ 2,8°'),
+            ('BIERE_AUTRE_INF_8_5',             'Bière autre brasserie ≤ 8,5°'),
+            ('BIERE_PREMIX',                    'Bière prémix'),
+            ('BIERE_PREMIX_INF_8_5',            'Bière prémix ≤ 8,5°'),
+        ],
+        string='Libellé fiscal DTI+',
+        help='Libellé fiscal officiel à utiliser dans le fichier XML DTI+ importé dans CIEL.\n'
+             'Doit correspondre exactement aux valeurs du XSD v1.0.24 (douane.gouv.fr).\n'
+             'Pour une petite brasserie (≤ 200 000 hl/an) : BIERE_PETITE_BRASSERIE.',
+    )
     active = fields.Boolean(default=True)
     product_ids = fields.One2many(
         comodel_name='product.template',
