@@ -50,20 +50,35 @@ class BreweryExciseCategory(models.Model):
     )
     libelle_fiscal_dti = fields.Selection(
         selection=[
-            # Bières (libellés XSD v1.0.24)
-            ('BIERE_PETITE_BRASSERIE',          'Bière petite brasserie (≤ 200 000 hl)'),
-            ('BIERE_PETITE_BRASSERIE_INF_2_8',  'Bière petite brasserie ≤ 2,8°'),
-            ('BIERE_PETITE_BRASSERIE_INF_8_5',  'Bière petite brasserie ≤ 8,5°'),
-            ('BIERE_AUTRE',                     'Bière (autre brasserie)'),
-            ('BIERE_AUTRE_INF_2_8',             'Bière autre brasserie ≤ 2,8°'),
-            ('BIERE_AUTRE_INF_8_5',             'Bière autre brasserie ≤ 8,5°'),
-            ('BIERE_PREMIX',                    'Bière prémix'),
-            ('BIERE_PREMIX_INF_8_5',            'Bière prémix ≤ 8,5°'),
+            # ── Bières ≤ 2,8° vol. ────────────────────────────────────────────
+            ('BIERE_INF_2_8',                               'Bière ≤ 2,8° vol.'),
+            ('BIERE_INF_2_8_PREMIX',                        'Bière ≤ 2,8° vol. — prémix'),
+
+            # ── Bières taux normal (grandes brasseries) ───────────────────────
+            ('BIERE_SUP_18_BRASSERIE_TAUX_NORMAL',          'Bière > 18° vol. — brasserie taux normal'),
+            ('BIERE_SUP_2_8_BRASSERIE_TAUX_NORMAL',         'Bière > 2,8° vol. — brasserie taux normal'),
+            ('BIERE_SUP_2_8_BRASSERIE_TAUX_NORMAL_PREMIX',  'Bière > 2,8° vol. — brasserie taux normal — prémix'),
+
+            # ── Petites brasseries ≤ 10 000 hl ───────────────────────────────
+            ('BIERE_SUP_18_PETITE_BRASSERIE_10000',         'Bière > 18° vol. — petite brasserie ≤ 10 000 hl'),
+            ('BIERE_SUP_2_8_PETITE_BRASSERIE_10000',        'Bière > 2,8° vol. — petite brasserie ≤ 10 000 hl'),
+            ('BIERE_SUP_2_8_PETITE_BRASSERIE_10000_PREMIX', 'Bière > 2,8° vol. — petite brasserie ≤ 10 000 hl — prémix'),
+
+            # ── Petites brasseries 10 001–50 000 hl ──────────────────────────
+            ('BIERE_SUP_18_PETITE_BRASSERIE_50000',         'Bière > 18° vol. — petite brasserie ≤ 50 000 hl'),
+            ('BIERE_SUP_2_8_PETITE_BRASSERIE_50000',        'Bière > 2,8° vol. — petite brasserie ≤ 50 000 hl'),
+            ('BIERE_SUP_2_8_PETITE_BRASSERIE_50000_PREMIX', 'Bière > 2,8° vol. — petite brasserie ≤ 50 000 hl — prémix'),
+
+            # ── Petites brasseries 50 001–200 000 hl ─────────────────────────
+            ('BIERE_SUP_18_PETITE_BRASSERIE_200000',         'Bière > 18° vol. — petite brasserie ≤ 200 000 hl'),
+            ('BIERE_SUP_2_8_PETITE_BRASSERIE_200000',        'Bière > 2,8° vol. — petite brasserie ≤ 200 000 hl ✓ (cas courant)'),
+            ('BIERE_SUP_2_8_PETITE_BRASSERIE_200000_PREMIX', 'Bière > 2,8° vol. — petite brasserie ≤ 200 000 hl — prémix'),
         ],
         string='Libellé fiscal DTI+',
-        help='Libellé fiscal officiel à utiliser dans le fichier XML DTI+ importé dans CIEL.\n'
-             'Doit correspondre exactement aux valeurs du XSD v1.0.24 (douane.gouv.fr).\n'
-             'Pour une petite brasserie (≤ 200 000 hl/an) : BIERE_PETITE_BRASSERIE.',
+        help='Libellé fiscal EXACT du XSD CIEL v1.0.24 (douane.gouv.fr).\n'
+             'Pour une petite brasserie artisanale ≤ 200 000 hl/an brassant des bières > 2,8° :\n'
+             '→ BIERE_SUP_2_8_PETITE_BRASSERIE_200000\n'
+             'ATTENTION : toute valeur incorrecte entraîne le rejet intégral du fichier par CIEL.',
     )
     active = fields.Boolean(default=True)
     product_ids = fields.One2many(

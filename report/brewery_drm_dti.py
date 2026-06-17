@@ -78,12 +78,8 @@ class BreweryDrmDti(models.AbstractModel):
         _ev(pt, 'annee', period.date_from.year)
         _ev(root, 'identification-redevable', num)
 
-        # Droits suspendus (HD — fermenteurs)
-        hd = period.line_ids.filtered(lambda l: l.zone_type == 'suspensif')
-        if hd:
-            ds_el = _e(root, 'droits-suspendus')
-            for line in hd.sorted(lambda l: l.excise_category_id.degree_min):
-                self._produit_hd(ds_el, line)
+        # ORDRE OBLIGATOIRE XSD (xsd:sequence strict) :
+        # droits-acquittes AVANT droits-suspendus
 
         # Droits acquittés (DA — stock bouteilles)
         da = period.line_ids.filtered(lambda l: l.zone_type == 'acquitte')
@@ -91,6 +87,13 @@ class BreweryDrmDti(models.AbstractModel):
             da_el = _e(root, 'droits-acquittes')
             for line in da.sorted(lambda l: l.excise_category_id.degree_min):
                 self._produit_da(da_el, line)
+
+        # Droits suspendus (HD — fermenteurs)
+        hd = period.line_ids.filtered(lambda l: l.zone_type == 'suspensif')
+        if hd:
+            ds_el = _e(root, 'droits-suspendus')
+            for line in hd.sorted(lambda l: l.excise_category_id.degree_min):
+                self._produit_hd(ds_el, line)
 
         xml_bytes = self._to_xml(root)
         fname = f'DTI_DRM_{period.date_from.strftime("%Y_%m")}_{num}.xml'
