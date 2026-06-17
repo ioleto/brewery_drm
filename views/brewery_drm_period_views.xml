@@ -68,7 +68,9 @@
                     </div>
 
                     <group>
-                        <group string="Période">
+                             <group string="Entrepôt &amp; Période">
+                            <field name="warehouse_id" options="{'no_create': True}"
+                                   readonly="state != 'draft'"/>
                             <field name="date_from"
                                    readonly="state != 'draft'"/>
                             <field name="date_to"
@@ -101,6 +103,7 @@
                                 <list editable="bottom"
                                       decoration-warning="zone_type == 'suspensif'"
                                       decoration-success="zone_type == 'acquitte'">
+                                    <field name="lot_id" optional="show" string="Lot"/>
                                     <field name="excise_category_id" optional="show"/>
                                     <field name="zone_type" optional="show"/>
                                     <field name="stock_opening_hl" optional="show" digits="[12,4]"/>

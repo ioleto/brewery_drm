@@ -36,6 +36,20 @@ class BreweryDrmLine(models.Model):
         required=True,
         default='suspensif',
     )
+    lot_id = fields.Many2one(
+        comodel_name='stock.lot',
+        string='Numéro de lot',
+        ondelete='set null',
+        help='Lot Odoo associé à cette ligne. '
+             'Le degré est repris depuis la fiche produit du lot.',
+    )
+    product_id = fields.Many2one(
+        comodel_name='product.product',
+        string='Produit',
+        related='lot_id.product_id',
+        store=True,
+        readonly=True,
+    )
 
     # ── Volumes en hectolitres ────────────────────────────────────────
     stock_opening_hl = fields.Float(

@@ -12,14 +12,9 @@ except ImportError:
 class BreweryDrmExcel(models.AbstractModel):
     """
     Export Excel DRM — 3 onglets :
-        1. DRM_AAAA_MM   → Comptabilité matière (format douanes françaises / CIEL)
+        1. DRM_AAAA_MM   → Deux tableaux séparés HD / DA, une ligne par lot
         2. Récapitulatif → Totaux DA par catégorie
-        3. Lots          → Historique des mouvements par numéro de lot
-                           Ex : lot 0000005 → Fermenteur 1 → 435 bouteilles 75cl + 980 bouteilles 33cl
-
-    Structure conforme CIEL (douanes.gouv.fr) :
-        Balance droits suspendus (HD) : fermenteurs — DA calculé sur sorties
-        Balance droits acquittés (DA) : stock bouteilles — suivi uniquement
+        3. Lots          → Traçabilité des mouvements par lot
     """
     _name = 'brewery.drm.excel'
     _description = 'Export Excel DRM'
@@ -27,198 +22,265 @@ class BreweryDrmExcel(models.AbstractModel):
     def action_export(self, period):
         if xlsxwriter is None:
             raise UserError(
-                'La bibliothèque xlsxwriter n\'est pas installée.\n'
-                'Exécutez : pip install xlsxwriter --break-system-packages'
+                'xlsxwriter non installé.\n'
+                'pip install xlsxwriter --break-system-packages'
             )
-
         output = io.BytesIO()
         workbook = xlsxwriter.Workbook(output, {'in_memory': True})
-
         self._write_drm_sheet(workbook, period)
         self._write_recap_sheet(workbook, period)
         self._write_lots_sheet(workbook, period)
-
         workbook.close()
         output.seek(0)
-        xlsx_data = output.read()
 
-        attachment = self.env['ir.attachment'].create({
+        att = self.env['ir.attachment'].create({
             'name': f'DRM_{period.date_from.strftime("%Y_%m")}.xlsx',
             'type': 'binary',
-            'datas': base64.b64encode(xlsx_data),
+            'datas': base64.b64encode(output.read()),
             'res_model': 'brewery.drm.period',
             'res_id': period.id,
             'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         })
+        return {'type': 'ir.actions.act_url',
+                'url': f'/web/content/{att.id}?download=true',
+                'target': 'self'}
 
-        return {
-            'type': 'ir.actions.act_url',
-            'url': f'/web/content/{attachment.id}?download=true',
-            'target': 'self',
-        }
-
-    # ─────────────────────────────────────────────────────────────────
-    # FORMATS
     # ─────────────────────────────────────────────────────────────────
     def _get_formats(self, workbook):
-        BLEU     = '#1D4E89'
-        BLEU2    = '#2E75B6'
-        JAUNE_BG = '#FFFCE8'
-        VERT_BG  = '#F4FAF0'
-        JAUNE_TX = '#7F6000'
-        VERT_TX  = '#375623'
-        GRIS     = '#F5F5F5'
+        BLEU, BLEU2 = '#1D4E89', '#2E75B6'
+        ROUGE       = '#C0392B'
+        VERT_BG     = '#F4FAF0'
+        JAUNE_BG    = '#FFFCE8'
+        JAUNE_TX    = '#7F6000'
+        VERT_TX     = '#375623'
         return {
-            'title': workbook.add_format({'bold': True, 'font_size': 14,
-                'font_color': BLEU, 'bottom': 2, 'bottom_color': BLEU}),
-            'subtitle': workbook.add_format({'italic': True, 'font_size': 9,
-                'font_color': '#666666'}),
-            'header': workbook.add_format({'bold': True, 'font_size': 10,
-                'bg_color': BLEU, 'font_color': '#FFFFFF', 'border': 1,
-                'border_color': '#FFFFFF', 'text_wrap': True,
-                'align': 'center', 'valign': 'vcenter'}),
-            'header2': workbook.add_format({'bold': True, 'font_size': 10,
-                'bg_color': BLEU2, 'font_color': '#FFFFFF', 'border': 1,
-                'border_color': '#FFFFFF', 'text_wrap': True,
-                'align': 'center', 'valign': 'vcenter'}),
-            'text': workbook.add_format({'font_size': 10, 'border': 1,
-                'border_color': '#D9D9D9', 'valign': 'vcenter'}),
-            'text_bold': workbook.add_format({'font_size': 10, 'bold': True,
-                'border': 1, 'border_color': '#D9D9D9', 'valign': 'vcenter'}),
-            'number': workbook.add_format({'font_size': 10,
-                'num_format': '#,##0.0000', 'border': 1,
-                'border_color': '#D9D9D9', 'align': 'right'}),
-            'number_eur': workbook.add_format({'font_size': 10,
-                'num_format': '#,##0.00 €', 'border': 1,
-                'border_color': '#D9D9D9', 'align': 'right'}),
-            'number_bold': workbook.add_format({'bold': True, 'font_size': 10,
-                'num_format': '#,##0.0000', 'border': 1,
-                'border_color': '#D9D9D9', 'align': 'right', 'bg_color': '#EBF3FB'}),
-            'total_eur': workbook.add_format({'bold': True, 'font_size': 11,
-                'num_format': '#,##0.00 €', 'border': 2, 'border_color': BLEU,
-                'align': 'right', 'bg_color': BLEU, 'font_color': '#FFFFFF'}),
-            'zone_susp': workbook.add_format({'bold': True, 'font_size': 10,
-                'bg_color': '#FFF2CC', 'font_color': JAUNE_TX, 'border': 1,
-                'border_color': '#D9D9D9', 'align': 'center'}),
-            'zone_acq': workbook.add_format({'bold': True, 'font_size': 10,
-                'bg_color': '#E2EFDA', 'font_color': VERT_TX, 'border': 1,
-                'border_color': '#D9D9D9', 'align': 'center'}),
-            'num_susp': workbook.add_format({'font_size': 10,
-                'num_format': '#,##0.0000', 'bg_color': JAUNE_BG, 'border': 1,
-                'border_color': '#D9D9D9', 'align': 'right'}),
-            'num_acq': workbook.add_format({'font_size': 10,
-                'num_format': '#,##0.0000', 'bg_color': VERT_BG, 'border': 1,
-                'border_color': '#D9D9D9', 'align': 'right'}),
-            'eur_acq': workbook.add_format({'font_size': 10,
-                'num_format': '#,##0.00 €', 'bg_color': VERT_BG, 'border': 1,
-                'border_color': '#D9D9D9', 'align': 'right'}),
-            'row_susp': workbook.add_format({'font_size': 10,
-                'bg_color': JAUNE_BG, 'border': 1, 'border_color': '#D9D9D9'}),
-            'row_acq': workbook.add_format({'font_size': 10,
-                'bg_color': VERT_BG, 'border': 1, 'border_color': '#D9D9D9'}),
-            # Formats onglet lots
-            'lot_header': workbook.add_format({'bold': True, 'font_size': 10,
-                'bg_color': '#4A235A', 'font_color': '#FFFFFF', 'border': 1,
-                'border_color': '#FFFFFF', 'text_wrap': True,
-                'align': 'center', 'valign': 'vcenter'}),
-            'lot_ref': workbook.add_format({'bold': True, 'font_size': 10,
-                'bg_color': '#D7BDE2', 'font_color': '#4A235A', 'border': 1,
-                'border_color': '#D9D9D9'}),
-            'lot_from': workbook.add_format({'font_size': 10,
-                'bg_color': JAUNE_BG, 'border': 1, 'border_color': '#D9D9D9'}),
-            'lot_to': workbook.add_format({'font_size': 10,
-                'bg_color': VERT_BG, 'border': 1, 'border_color': '#D9D9D9'}),
-            'lot_qty': workbook.add_format({'font_size': 10,
-                'num_format': '#,##0.##', 'border': 1,
-                'border_color': '#D9D9D9', 'align': 'right'}),
-            'lot_date': workbook.add_format({'font_size': 10,
-                'num_format': 'dd/mm/yyyy hh:mm', 'border': 1,
-                'border_color': '#D9D9D9', 'align': 'center'}),
-            'lot_total': workbook.add_format({'bold': True, 'font_size': 10,
-                'bg_color': GRIS, 'border': 1, 'border_color': '#AAAAAA',
-                'num_format': '#,##0.##', 'align': 'right'}),
-            'lot_total_lbl': workbook.add_format({'bold': True, 'font_size': 10,
-                'bg_color': GRIS, 'border': 1, 'border_color': '#AAAAAA',
-                'italic': True}),
+            'title':      workbook.add_format({'bold':True,'font_size':14,'font_color':BLEU,'bottom':2,'bottom_color':BLEU}),
+            'header_doc': workbook.add_format({'bold':True,'font_size':10,'font_color':BLEU}),
+            'label':      workbook.add_format({'italic':True,'font_size':9,'font_color':'#555555'}),
+            'value':      workbook.add_format({'bold':True,'font_size':10}),
+            'subtitle':   workbook.add_format({'italic':True,'font_size':9,'font_color':'#666666'}),
+            # En-têtes tableaux
+            'h_hd':   workbook.add_format({'bold':True,'font_size':10,'bg_color':'#FFF2CC','font_color':JAUNE_TX,'border':1,'border_color':'#E0D090','text_wrap':True,'align':'center','valign':'vcenter'}),
+            'h_da':   workbook.add_format({'bold':True,'font_size':10,'bg_color':'#E2EFDA','font_color':VERT_TX,'border':1,'border_color':'#B0D095','text_wrap':True,'align':'center','valign':'vcenter'}),
+            'section_hd': workbook.add_format({'bold':True,'font_size':12,'bg_color':'#FFF2CC','font_color':JAUNE_TX,'bottom':2,'bottom_color':'#C0A800','left':3,'left_color':'#C0A800'}),
+            'section_da': workbook.add_format({'bold':True,'font_size':12,'bg_color':'#E2EFDA','font_color':VERT_TX,'bottom':2,'bottom_color':'#5A9030','left':3,'left_color':'#5A9030'}),
+            # Cellules données HD
+            'c_hd':   workbook.add_format({'font_size':10,'bg_color':JAUNE_BG,'border':1,'border_color':'#E8E0C0','valign':'vcenter'}),
+            'n_hd':   workbook.add_format({'font_size':10,'num_format':'#,##0.0000','bg_color':JAUNE_BG,'border':1,'border_color':'#E8E0C0','align':'right'}),
+            'eur_hd': workbook.add_format({'font_size':10,'num_format':'#,##0.00 €','bg_color':JAUNE_BG,'border':1,'border_color':'#E8E0C0','align':'right'}),
+            # Cellules données DA
+            'c_da':   workbook.add_format({'font_size':10,'bg_color':VERT_BG,'border':1,'border_color':'#C0DCA0','valign':'vcenter'}),
+            'n_da':   workbook.add_format({'font_size':10,'num_format':'#,##0.0000','bg_color':VERT_BG,'border':1,'border_color':'#C0DCA0','align':'right'}),
+            'eur_da': workbook.add_format({'font_size':10,'num_format':'#,##0.00 €','bg_color':VERT_BG,'border':1,'border_color':'#C0DCA0','align':'right'}),
+            # Totaux
+            'tot_hd': workbook.add_format({'bold':True,'font_size':10,'num_format':'#,##0.0000','bg_color':'#FFE090','border':1,'border_color':'#C0A800','align':'right'}),
+            'tot_lbl_hd': workbook.add_format({'bold':True,'font_size':10,'bg_color':'#FFE090','border':1,'border_color':'#C0A800'}),
+            'tot_eur_hd': workbook.add_format({'bold':True,'font_size':11,'num_format':'#,##0.00 €','bg_color':'#C0A800','font_color':'#FFFFFF','border':2,'border_color':'#907800','align':'right'}),
+            'tot_da': workbook.add_format({'bold':True,'font_size':10,'num_format':'#,##0.0000','bg_color':'#B8D8A0','border':1,'border_color':'#5A9030','align':'right'}),
+            'tot_lbl_da': workbook.add_format({'bold':True,'font_size':10,'bg_color':'#B8D8A0','border':1,'border_color':'#5A9030'}),
+            'tot_eur_da': workbook.add_format({'bold':True,'font_size':11,'num_format':'#,##0.00 €','bg_color':'#1D4E89','font_color':'#FFFFFF','border':2,'border_color':'#1D4E89','align':'right'}),
+            # Recap
+            'h_recap': workbook.add_format({'bold':True,'font_size':10,'bg_color':BLEU,'font_color':'#FFFFFF','border':1,'border_color':'#FFFFFF','text_wrap':True,'align':'center','valign':'vcenter'}),
+            'c_recap': workbook.add_format({'font_size':10,'border':1,'border_color':'#D9D9D9','valign':'vcenter'}),
+            'n_recap': workbook.add_format({'font_size':10,'num_format':'#,##0.0000','border':1,'border_color':'#D9D9D9','align':'right'}),
+            'e_recap': workbook.add_format({'font_size':10,'num_format':'#,##0.00 €','border':1,'border_color':'#D9D9D9','align':'right'}),
+            'grand_total': workbook.add_format({'bold':True,'font_size':12,'num_format':'#,##0.00 €','bg_color':BLEU,'font_color':'#FFFFFF','border':2,'border_color':BLEU2,'align':'right'}),
+            'grand_lbl':   workbook.add_format({'bold':True,'font_size':12,'bg_color':BLEU,'font_color':'#FFFFFF','border':2,'border_color':BLEU2}),
+            # Lots
+            'h_lot':  workbook.add_format({'bold':True,'font_size':10,'bg_color':'#4A235A','font_color':'#FFFFFF','border':1,'border_color':'#FFFFFF','text_wrap':True,'align':'center','valign':'vcenter'}),
+            'lot_ref':workbook.add_format({'bold':True,'font_size':10,'bg_color':'#D7BDE2','font_color':'#4A235A','border':1,'border_color':'#D9D9D9'}),
+            'c_lot':  workbook.add_format({'font_size':10,'border':1,'border_color':'#D9D9D9','valign':'vcenter'}),
+            'n_lot':  workbook.add_format({'font_size':10,'num_format':'#,##0.##','border':1,'border_color':'#D9D9D9','align':'right'}),
+            'd_lot':  workbook.add_format({'font_size':10,'num_format':'dd/mm/yyyy hh:mm','border':1,'border_color':'#D9D9D9','align':'center'}),
         }
 
     # ─────────────────────────────────────────────────────────────────
-    # ONGLET 1 — COMPTABILITÉ MATIÈRE
-    # ─────────────────────────────────────────────────────────────────
-    def _write_drm_sheet(self, workbook, period):
-        fmt = self._get_formats(workbook)
+    def _write_doc_header(self, ws, fmt, period, row_start=0):
+        """
+        Bloc d'en-tête document : société, entrepôt, adresse, n° agrément, période.
+        Retourne le numéro de la prochaine ligne disponible.
+        """
+        company = period.company_id
+        wh = period.warehouse_id
         month_label = period.date_from.strftime('%B %Y').capitalize()
-        ws = workbook.add_worksheet(f'DRM_{period.date_from.strftime("%Y_%m")}')
 
-        ws.set_column('A:A', 32)
-        ws.set_column('B:B', 14)
-        ws.set_column('C:C', 12)
-        ws.set_column('D:G', 14)
-        ws.set_column('H:H', 10)
-        ws.set_column('I:I', 16)
-        ws.set_column('J:J', 18)
+        ws.merge_range(row_start, 0, row_start, 10,
+            f'COMPTABILITÉ MATIÈRE — DÉCLARATION RÉCAPITULATIVE MENSUELLE — {month_label}',
+            fmt['title'])
 
-        # En-tête
-        ws.merge_range('A1:J1', f'COMPTABILITÉ MATIÈRE — {month_label}', fmt['title'])
-        ws.write('A2', f'Société : {period.company_id.name}', fmt['subtitle'])
-        ws.write('A3', f'Période : {period.date_from.strftime("%d/%m/%Y")} au {period.date_to.strftime("%d/%m/%Y")}', fmt['subtitle'])
-        ws.write('A4', f'Référence DRM : {period.name}', fmt['subtitle'])
-        ws.write('A5', '⚠ Les droits d\'accise (DA) sont calculés sur les SORTIES en droits suspendus (mise à la consommation).', fmt['subtitle'])
+        row = row_start + 1
+        # Colonne gauche : société + entrepôt
+        ws.write(row,   0, 'Société :', fmt['label'])
+        ws.write(row,   1, company.name, fmt['value'])
+        ws.write(row+1, 0, 'Entrepôt :', fmt['label'])
+        ws.write(row+1, 1, wh.name if wh else '—', fmt['value'])
+
+        # Adresse de l'entrepôt
+        if wh and wh.partner_id:
+            p = wh.partner_id
+            addr_parts = [x for x in [
+                p.street, p.street2,
+                f'{p.zip or ""} {p.city or ""}'.strip(),
+                p.country_id.name if p.country_id else ''
+            ] if x]
+            ws.write(row+2, 0, 'Adresse :', fmt['label'])
+            ws.write(row+2, 1, ', '.join(addr_parts), fmt['value'])
+        else:
+            # Fallback sur l'adresse société
+            p = company.partner_id
+            addr_parts = [x for x in [p.street, f'{p.zip or ""} {p.city or ""}'.strip()] if x]
+            ws.write(row+2, 0, 'Adresse :', fmt['label'])
+            ws.write(row+2, 1, ', '.join(addr_parts), fmt['value'])
+
+        # Colonne droite : agrément + période + référence
+        ws.write(row,   6, 'N° agrément accise :', fmt['label'])
+        ws.write(row,   7, company.numero_agrement_accise or '⚠ Non renseigné', fmt['value'])
+        ws.write(row+1, 6, 'Période :', fmt['label'])
+        ws.write(row+1, 7,
+            f'{period.date_from.strftime("%d/%m/%Y")} → {period.date_to.strftime("%d/%m/%Y")}',
+            fmt['value'])
+        ws.write(row+2, 6, 'Référence DRM :', fmt['label'])
+        ws.write(row+2, 7, period.name, fmt['value'])
+
+        return row + 4  # première ligne disponible après le bloc
+
+    def _write_table_hd(self, ws, fmt, period, start_row):
+        """Tableau Droits Suspendus — une ligne par lot."""
+        ws.merge_range(start_row, 0, start_row, 10,
+            '🟡  DROITS SUSPENDUS (HD) — Fermenteurs / Tanks',
+            fmt['section_hd'])
+        row = start_row + 1
 
         headers = [
-            'Catégorie d\'accise', 'Code NC', 'Zone douanière',
-            'Stock\nouverture (HL)', 'Entrées\n(HL)', 'Sorties\n(HL)',
-            'Stock\nclôture (HL)', 'Degré\nmoyen (°)',
-            'Base DA\n(HL × degré)', 'DA dû\n(€)',
+            'N° Lot', 'Produit', 'Catégorie d\'accise',
+            'Stock ouv. (HL)', 'Entrées (HL)', 'Sorties (HL)',
+            'Stock clôt. (HL)', 'Degré (°)', 'Base DA\n(HL × °)',
+            'Taux\n(€/hl/°)', 'DA dû (€)',
         ]
-        ws.set_row(6, 42)
+        ws.set_row(row, 36)
         for col, h in enumerate(headers):
-            ws.write(6, col, h, fmt['header'])
+            ws.write(row, col, h, fmt['h_hd'])
+        row += 1
 
-        zone_labels = {'suspensif': 'Droits suspendus (HD)', 'acquitte': 'Droits acquittés (DA)'}
-        row = 7
-        sorted_lines = period.line_ids.sorted(
-            key=lambda l: (l.excise_category_id.degree_min, l.zone_type)
-        )
+        hd_lines = period.line_ids.filtered(
+            lambda l: l.zone_type == 'suspensif'
+        ).sorted(lambda l: (
+            l.excise_category_id.degree_min,
+            l.lot_id.name or '',
+        ))
 
-        for line in sorted_lines:
-            is_susp = line.zone_type == 'suspensif'
-            fmt_row = fmt['row_susp'] if is_susp else fmt['row_acq']
-            fmt_num = fmt['num_susp'] if is_susp else fmt['num_acq']
-            fmt_zone = fmt['zone_susp'] if is_susp else fmt['zone_acq']
-
-            ws.write(row, 0, line.excise_category_id.name or '', fmt_row)
-            ws.write(row, 1, line.excise_category_id.code_nc or '', fmt_row)
-            ws.write(row, 2, zone_labels.get(line.zone_type, ''), fmt_zone)
-            ws.write(row, 3, line.stock_opening_hl, fmt_num)
-            ws.write(row, 4, line.entries_hl, fmt_num)
-            ws.write(row, 5, line.exits_hl, fmt_num)
-            ws.write(row, 6, line.stock_closing_hl, fmt_num)
-            ws.write(row, 7, line.avg_degree if line.avg_degree else '', fmt_num)
-            ws.write(row, 8, line.da_base if line.da_base else '', fmt_num)
-            ws.write(row, 9, line.da_amount if line.da_amount else '',
-                     fmt['eur_acq'] if not is_susp else fmt_row)
+        for line in hd_lines:
+            cat = line.excise_category_id
+            ws.write(row, 0, line.lot_id.name if line.lot_id else '—', fmt['c_hd'])
+            ws.write(row, 1, line.lot_id.product_id.name if line.lot_id else (line.excise_category_id.name or ''), fmt['c_hd'])
+            ws.write(row, 2, cat.name or '', fmt['c_hd'])
+            ws.write(row, 3, line.stock_opening_hl, fmt['n_hd'])
+            ws.write(row, 4, line.entries_hl, fmt['n_hd'])
+            ws.write(row, 5, line.exits_hl, fmt['n_hd'])
+            ws.write(row, 6, line.stock_closing_hl, fmt['n_hd'])
+            ws.write(row, 7, line.avg_degree if line.avg_degree else '', fmt['n_hd'])
+            ws.write(row, 8, line.da_base if line.da_base else '', fmt['n_hd'])
+            ws.write(row, 9, cat.rate_per_hl_degree if line.da_base else '', fmt['n_hd'])
+            ws.write(row, 10, line.da_amount if line.da_amount else '', fmt['eur_hd'])
             row += 1
 
-        # Totaux
-        ws.set_row(row, 22)
-        ws.write(row, 0, 'TOTAL', fmt['text_bold'])
-        for c in range(1, 7):
-            ws.write_blank(row, c, None, fmt['number_bold'])
-        ws.write_blank(row, 7, None, fmt['number_bold'])
-        ws.write(row, 8, period.total_da_base if hasattr(period, 'total_da_base') else '', fmt['number_bold'])
-        ws.write(row, 9, period.total_da_amount, fmt['total_eur'])
+        # Totaux HD
+        ws.write(row, 0, 'TOTAL DROITS SUSPENDUS', fmt['tot_lbl_hd'])
+        for c in range(1, 4):
+            ws.write_blank(row, c, None, fmt['tot_lbl_hd'])
+        ws.write(row, 4, sum(hd_lines.mapped('entries_hl')), fmt['tot_hd'])
+        ws.write(row, 5, sum(hd_lines.mapped('exits_hl')), fmt['tot_hd'])
+        ws.write(row, 6, sum(hd_lines.mapped('stock_closing_hl')), fmt['tot_hd'])
+        ws.write_blank(row, 7, None, fmt['tot_hd'])
+        ws.write(row, 8, sum(hd_lines.mapped('da_base')), fmt['tot_hd'])
+        ws.write_blank(row, 9, None, fmt['tot_hd'])
+        ws.write(row, 10, sum(hd_lines.mapped('da_amount')), fmt['tot_eur_hd'])
+        return row + 2
 
-        row += 2
-        ws.write(row, 0,
+    def _write_table_da(self, ws, fmt, period, start_row):
+        """Tableau Droits Acquittés — une ligne par lot."""
+        ws.merge_range(start_row, 0, start_row, 10,
+            '🟢  DROITS ACQUITTÉS (DA) — Stock bouteilles / fûts',
+            fmt['section_da'])
+        row = start_row + 1
+
+        headers = [
+            'N° Lot', 'Produit', 'Catégorie d\'accise',
+            'Stock ouv. (HL)', 'Entrées (HL)', 'Sorties (HL)',
+            'Stock clôt. (HL)', 'Degré (°)', '—', '—', '—',
+        ]
+        ws.set_row(row, 36)
+        for col, h in enumerate(headers):
+            ws.write(row, col, h, fmt['h_da'])
+        row += 1
+
+        da_lines = period.line_ids.filtered(
+            lambda l: l.zone_type == 'acquitte'
+        ).sorted(lambda l: (
+            l.excise_category_id.degree_min,
+            l.lot_id.name or '',
+        ))
+
+        for line in da_lines:
+            cat = line.excise_category_id
+            ws.write(row, 0, line.lot_id.name if line.lot_id else '—', fmt['c_da'])
+            ws.write(row, 1, line.lot_id.product_id.name if line.lot_id else (cat.name or ''), fmt['c_da'])
+            ws.write(row, 2, cat.name or '', fmt['c_da'])
+            ws.write(row, 3, line.stock_opening_hl, fmt['n_da'])
+            ws.write(row, 4, line.entries_hl, fmt['n_da'])
+            ws.write(row, 5, line.exits_hl, fmt['n_da'])
+            ws.write(row, 6, line.stock_closing_hl, fmt['n_da'])
+            ws.write(row, 7, line.avg_degree if line.avg_degree else '', fmt['n_da'])
+            ws.write(row, 8, '(pas de DA)', fmt['c_da'])
+            ws.write_blank(row, 9, None, fmt['c_da'])
+            ws.write_blank(row, 10, None, fmt['c_da'])
+            row += 1
+
+        # Totaux DA
+        ws.write(row, 0, 'TOTAL DROITS ACQUITTÉS', fmt['tot_lbl_da'])
+        for c in range(1, 4):
+            ws.write_blank(row, c, None, fmt['tot_lbl_da'])
+        ws.write(row, 4, sum(da_lines.mapped('entries_hl')), fmt['tot_da'])
+        ws.write(row, 5, sum(da_lines.mapped('exits_hl')), fmt['tot_da'])
+        ws.write(row, 6, sum(da_lines.mapped('stock_closing_hl')), fmt['tot_da'])
+        for c in range(7, 11):
+            ws.write_blank(row, c, None, fmt['tot_da'])
+        return row + 2
+
+    def _write_drm_sheet(self, workbook, period):
+        fmt = self._get_formats(workbook)
+        ws = workbook.add_worksheet(f'DRM_{period.date_from.strftime("%Y_%m")}')
+
+        ws.set_column('A:A', 14)   # Lot
+        ws.set_column('B:B', 22)   # Produit
+        ws.set_column('C:C', 28)   # Catégorie
+        ws.set_column('D:H', 13)   # Volumes + degré
+        ws.set_column('I:I', 14)   # Base DA
+        ws.set_column('J:J', 12)   # Taux
+        ws.set_column('K:K', 14)   # DA dû
+
+        # Bloc en-tête
+        next_row = self._write_doc_header(ws, fmt, period, row_start=0)
+
+        # Tableau HD
+        next_row = self._write_table_hd(ws, fmt, period, next_row)
+
+        # Tableau DA
+        next_row = self._write_table_da(ws, fmt, period, next_row)
+
+        # Grand total global
+        ws.write(next_row, 9, 'TOTAL DA DÛ (mois) :', fmt['grand_lbl'])
+        ws.write(next_row, 10, period.total_da_amount, fmt['grand_total'])
+        next_row += 2
+
+        ws.write(next_row, 0,
             f'Exporté le {fields.Datetime.now().strftime("%d/%m/%Y à %H:%M")} — '
-            f'{sum(period.line_ids.mapped("move_count"))} mouvements pris en compte — '
-            'À saisir sur CIEL (pro.douane.gouv.fr)', fmt['subtitle'])
+            f'{sum(period.line_ids.mapped("move_count"))} mouvements — '
+            'À saisir sur CIEL (pro.douane.gouv.fr)',
+            fmt['subtitle'])
 
-        ws.freeze_panes(7, 0)
+        ws.freeze_panes(5, 0)
 
-    # ─────────────────────────────────────────────────────────────────
-    # ONGLET 2 — RÉCAPITULATIF DA
     # ─────────────────────────────────────────────────────────────────
     def _write_recap_sheet(self, workbook, period):
         fmt = self._get_formats(workbook)
@@ -226,168 +288,107 @@ class BreweryDrmExcel(models.AbstractModel):
         month_label = period.date_from.strftime('%B %Y').capitalize()
 
         ws.set_column('A:A', 32)
-        ws.set_column('B:B', 14)
-        ws.set_column('C:F', 16)
+        ws.set_column('B:F', 16)
 
-        ws.write('A1', f'Récapitulatif droits d\'accise — {month_label}', fmt['title'])
-        ws.write('A2', f'Formule : DA (€) = HL × degré × taux (€/hl/degré)', fmt['subtitle'])
-        ws.write('A3', f'Source taux : arrêté annuel douane.gouv.fr — Catégorie petites brasseries ≤ 200 000 hl', fmt['subtitle'])
+        next_row = self._write_doc_header(ws, fmt, period, row_start=0)
 
-        headers = ['Catégorie', 'Code NC', 'Sorties susp. (HL)',
-                   'Degré moyen (°)', 'Base (HL × °)', 'Taux (€/hl/°)', 'DA dû (€)']
-        ws.set_row(4, 32)
+        headers = ['Catégorie', 'Sorties HD (HL)', 'Degré (°)', 'Base (HL×°)', 'Taux (€/hl/°)', 'DA dû (€)']
+        ws.set_row(next_row, 30)
         for col, h in enumerate(headers):
-            ws.write(4, col, h, fmt['header'])
+            ws.write(next_row, col, h, fmt['h_recap'])
+        row = next_row + 1
 
         by_cat = {}
         for line in period.line_ids.filtered(lambda l: l.zone_type == 'suspensif' and l.da_amount):
             cat = line.excise_category_id
             if cat.id not in by_cat:
-                by_cat[cat.id] = {
-                    'name': cat.name, 'code_nc': cat.code_nc or '',
-                    'rate': cat.rate_per_hl_degree,
-                    'exits': 0.0, 'avg_degree': 0.0,
-                    'da_base': 0.0, 'da': 0.0,
-                }
+                by_cat[cat.id] = {'name': cat.name, 'rate': cat.rate_per_hl_degree,
+                                   'exits': 0.0, 'base': 0.0, 'da': 0.0, 'degree': 0.0}
             by_cat[cat.id]['exits'] += line.exits_hl
-            by_cat[cat.id]['da_base'] += line.da_base
+            by_cat[cat.id]['base'] += line.da_base
             by_cat[cat.id]['da'] += line.da_amount
 
-        row = 5
         for data in by_cat.values():
-            avg_deg = data['da_base'] / data['exits'] if data['exits'] else 0
-            ws.write(row, 0, data['name'], fmt['text'])
-            ws.write(row, 1, data['code_nc'], fmt['text'])
-            ws.write(row, 2, data['exits'], fmt['number'])
-            ws.write(row, 3, avg_deg, fmt['number'])
-            ws.write(row, 4, data['da_base'], fmt['number'])
-            ws.write(row, 5, data['rate'], fmt['number'])
-            ws.write(row, 6, data['da'], fmt['number_eur'])
+            avg_deg = data['base'] / data['exits'] if data['exits'] else 0
+            ws.write(row, 0, data['name'], fmt['c_recap'])
+            ws.write(row, 1, data['exits'], fmt['n_recap'])
+            ws.write(row, 2, avg_deg, fmt['n_recap'])
+            ws.write(row, 3, data['base'], fmt['n_recap'])
+            ws.write(row, 4, data['rate'], fmt['n_recap'])
+            ws.write(row, 5, data['da'], fmt['e_recap'])
             row += 1
 
-        ws.write(row, 0, 'TOTAL DA DÛ CE MOIS', fmt['text_bold'])
-        for c in range(1, 6):
-            ws.write_blank(row, c, None, fmt['number_bold'])
-        ws.write(row, 6, period.total_da_amount, fmt['total_eur'])
-
+        ws.write(row, 0, 'TOTAL DA DÛ CE MOIS', fmt['grand_lbl'])
+        for c in range(1, 5):
+            ws.write_blank(row, c, None, fmt['grand_lbl'])
+        ws.write(row, 5, period.total_da_amount, fmt['grand_total'])
         row += 2
-        ws.merge_range(row, 0, row, 6,
-            '⚠ Ce document est un export de gestion. '
-            'La DRM officielle doit être saisie sur le portail CIEL (pro.douane.gouv.fr) '
-            'au plus tard le 10 du mois suivant.',
+        ws.merge_range(row, 0, row, 5,
+            '⚠ Document de gestion. Saisie obligatoire sur CIEL (pro.douane.gouv.fr) avant le 10 du mois suivant.',
             fmt['subtitle'])
 
     # ─────────────────────────────────────────────────────────────────
-    # ONGLET 3 — TRAÇABILITÉ DES LOTS
-    # ─────────────────────────────────────────────────────────────────
     def _write_lots_sheet(self, workbook, period):
-        """
-        Historique des mouvements par numéro de lot sur la période.
-
-        Pour chaque lot : on liste chronologiquement tous les stock.move.line
-        impliquant ce lot, avec les emplacements source/destination, la quantité
-        et l'unité. En bas de chaque lot, un sous-total par produit destination.
-
-        Exemple :
-            Lot 0000005
-            ├─ 07/05 Fermenteur 1 → Production        650,00 L   (Brassin de blonde)
-            ├─ 07/05 Production   → Stock PF           650,00 L   (Brassin de blonde prêt)
-            ├─ 07/05 Production   → Stock PF           435,00 U   (Bière Blonde 75 cl)
-            ├─ 07/05 Production   → Stock PF           980,00 U   (Bière Blonde 33 cl)
-            └─ Sous-total : 435 × Bière Blonde 75 cl = 326,25 L | 980 × Bière Blonde 33 cl = 323,40 L
-        """
         fmt = self._get_formats(workbook)
         ws = workbook.add_worksheet('Traçabilité lots')
-        month_label = period.date_from.strftime('%B %Y').capitalize()
 
-        ws.set_column('A:A', 14)   # N° lot
-        ws.set_column('B:B', 22)   # Produit
-        ws.set_column('C:C', 24)   # Emplacement source
-        ws.set_column('D:D', 24)   # Emplacement destination
-        ws.set_column('E:E', 16)   # Date
-        ws.set_column('F:F', 12)   # Quantité
-        ws.set_column('G:G', 10)   # Unité
-        ws.set_column('H:H', 22)   # Référence opération
+        ws.set_column('A:A', 14)
+        ws.set_column('B:B', 22)
+        ws.set_column('C:D', 24)
+        ws.set_column('E:E', 18)
+        ws.set_column('F:F', 12)
+        ws.set_column('G:G', 10)
+        ws.set_column('H:H', 22)
 
-        ws.write('A1', f'Traçabilité des lots — {month_label}', fmt['title'])
-        ws.write('A2', f'Période : {period.date_from.strftime("%d/%m/%Y")} au {period.date_to.strftime("%d/%m/%Y")}', fmt['subtitle'])
-        ws.write('A3', 'Tous les mouvements de lots sur les produits accisables et leurs composants.', fmt['subtitle'])
+        next_row = self._write_doc_header(ws, fmt, period, row_start=0)
 
         headers = ['N° Lot', 'Produit', 'Depuis', 'Vers', 'Date', 'Quantité', 'Unité', 'Référence']
-        ws.set_row(4, 32)
+        ws.set_row(next_row, 32)
         for col, h in enumerate(headers):
-            ws.write(4, col, h, fmt['lot_header'])
+            ws.write(next_row, col, h, fmt['h_lot'])
+        row = next_row + 1
 
-        # Récupérer TOUS les mouvements de la période avec un numéro de lot
-        # (pas seulement les produits accisables — on veut tracer le parcours complet)
         domain = [
             ('state', '=', 'done'),
             ('date', '>=', fields.Datetime.from_string(str(period.date_from))),
             ('date', '<=', fields.Datetime.from_string(str(period.date_to) + ' 23:59:59')),
             ('lot_id', '!=', False),
         ]
-        all_smls = self.env['stock.move.line'].search(domain, order='lot_id, date asc')
+        smls = self.env['stock.move.line'].search(domain, order='lot_id, date asc')
 
-        if not all_smls:
-            ws.write(6, 0, 'Aucun mouvement avec numéro de lot trouvé sur cette période.', fmt['subtitle'])
+        if not smls:
+            ws.write(row, 0, 'Aucun mouvement avec numéro de lot.', fmt['subtitle'])
             return
 
-        # Regrouper par lot
         lots = {}
-        for sml in all_smls:
-            lot_name = sml.lot_id.name
-            if lot_name not in lots:
-                lots[lot_name] = []
-            lots[lot_name].append(sml)
+        for sml in smls:
+            ln = sml.lot_id.name
+            lots.setdefault(ln, []).append(sml)
 
-        row = 5
-        for lot_name, smls in sorted(lots.items()):
-            # En-tête du lot
+        for lot_name, moves in sorted(lots.items()):
             ws.merge_range(row, 0, row, 7, f'Lot n° {lot_name}', fmt['lot_ref'])
             row += 1
-
-            # Mouvements du lot
-            totals_by_product = {}  # Pour le sous-total
-            for sml in smls:
-                product_name = sml.product_id.display_name
+            totals = {}
+            for sml in moves:
                 src = sml.location_id.complete_name or sml.location_id.name
                 dst = sml.location_dest_id.complete_name or sml.location_dest_id.name
-                qty = sml.quantity
                 uom = sml.product_uom_id.name if sml.product_uom_id else ''
                 ref = sml.move_id.reference or sml.move_id.origin or ''
-
-                # Colorer selon la zone de destination
-                dst_zone = sml.location_dest_id.excise_zone
-                fmt_row_src = fmt['lot_from'] if sml.location_id.excise_zone == 'suspensif' else fmt['text']
-                fmt_row_dst = fmt['lot_to'] if dst_zone in ('suspensif', 'acquitte') else fmt['text']
-
-                ws.write(row, 0, '', fmt['text'])
-                ws.write(row, 1, product_name, fmt['text'])
-                ws.write(row, 2, src, fmt_row_src)
-                ws.write(row, 3, dst, fmt_row_dst)
-                ws.write(row, 4, sml.date.replace(tzinfo=None), fmt['lot_date'])
-                ws.write(row, 5, qty, fmt['lot_qty'])
-                ws.write(row, 6, uom, fmt['text'])
-                ws.write(row, 7, ref, fmt['text'])
-
-                # Accumuler pour le sous-total
-                key = (product_name, uom)
-                totals_by_product[key] = totals_by_product.get(key, 0.0) + qty
-
+                ws.write(row, 0, '', fmt['c_lot'])
+                ws.write(row, 1, sml.product_id.display_name, fmt['c_lot'])
+                ws.write(row, 2, src, fmt['c_lot'])
+                ws.write(row, 3, dst, fmt['c_lot'])
+                ws.write(row, 4, sml.date.replace(tzinfo=None), fmt['d_lot'])
+                ws.write(row, 5, sml.quantity, fmt['n_lot'])
+                ws.write(row, 6, uom, fmt['c_lot'])
+                ws.write(row, 7, ref, fmt['c_lot'])
+                totals[(sml.product_id.name, uom)] = totals.get((sml.product_id.name, uom), 0.0) + sml.quantity
                 row += 1
+            summary = '  |  '.join(
+                f'{int(q) if q == int(q) else round(q,3)} × {p} ({u})'
+                for (p, u), q in sorted(totals.items())
+            )
+            ws.merge_range(row, 0, row, 7, f'  ↳ {summary}', fmt['lot_ref'])
+            row += 2
 
-            # Sous-total du lot
-            summary_parts = []
-            for (prod, uom), qty in sorted(totals_by_product.items()):
-                if qty == int(qty):
-                    summary_parts.append(f'{int(qty)} × {prod} ({uom})')
-                else:
-                    summary_parts.append(f'{qty:.2f} × {prod} ({uom})')
-
-            summary_text = '  |  '.join(summary_parts)
-            ws.merge_range(row, 0, row, 5, f'  ↳ Total lot {lot_name} : {summary_text}', fmt['lot_total_lbl'])
-            ws.write_blank(row, 6, None, fmt['lot_total'])
-            ws.write_blank(row, 7, None, fmt['lot_total'])
-            row += 2  # Ligne vide entre les lots
-
-        ws.freeze_panes(5, 0)
+        ws.freeze_panes(next_row + 1, 0)

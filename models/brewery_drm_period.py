@@ -35,6 +35,12 @@ class BreweryDrmPeriod(models.Model):
         string='Fin de période',
         required=True,
     )
+    warehouse_id = fields.Many2one(
+        comodel_name='stock.warehouse',
+        string='Entrepôt',
+        help='Entrepôt douanier concerné par cette DRM. '
+             "Son adresse et son nom apparaîtront dans l'export Excel.",
+    )
     company_id = fields.Many2one(
         comodel_name='res.company',
         string='Société',

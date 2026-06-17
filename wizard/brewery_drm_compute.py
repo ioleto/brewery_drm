@@ -7,27 +7,13 @@ class BreweryDrmComputeWizard(models.TransientModel):
     """
     Wizard de calcul automatique des lignes DRM.
 
-    Conversion des quantités en HL :
-    ─────────────────────────────────
-    - Produits en Litres  : qty_hl = qty / 100
-    - Produits en Unités  : qty_hl = qty × volume_per_unit / 100
-      (volume_per_unit défini sur la fiche produit, ex : 0.33 pour une 33 cl)
+    Agrégation par (catégorie_accise, zone_type, lot_id) :
+    une ligne DRM = un lot dans une zone douanière.
+    Le degré est repris depuis la fiche produit du lot.
 
-    VAP calculé sur les sorties du suspensif :
-    ──────────────────────────────────────────
-    Pour une brasserie payant les droits acquittés à l'embouteillage,
-    le DA est dû quand la bière quitte le fermenteur (suspensif → production).
-    La zone acquittée (Stock PF bouteilles) est suivie en stock uniquement.
-
-    Classification des mouvements :
-    ────────────────────────────────
-        src=none       → dst=suspensif  : Entrée suspensif (brassage → fermenteur)
-        src=suspensif  → dst=none       : Sortie suspensif → production (MISE À CONSO)
-        src=suspensif  → dst=acquitte   : Mise à conso directe (rare)
-        src=none       → dst=acquitte   : Entrée acquitté (bouteilles → Stock PF)
-        src=acquitte   → dst=none       : Sortie acquitté (vente / consommation)
-        src=suspensif  → dst=suspensif  : Transfert interne → ignoré
-        src=acquitte   → dst=acquitte   : Transfert interne → ignoré
+    Conversion en HL :
+        - Produit en Litres  : HL = qty / 100
+        - Produit en Unités  : HL = qty × volume_per_unit / 100
     """
     _name = 'brewery.drm.compute.wizard'
     _description = 'Wizard calcul DRM'
@@ -40,7 +26,6 @@ class BreweryDrmComputeWizard(models.TransientModel):
     )
     date_from = fields.Date(related='period_id.date_from', readonly=True)
     date_to = fields.Date(related='period_id.date_to', readonly=True)
-
     include_internal_transfers = fields.Boolean(
         string='Inclure les transferts internes dans les notes',
         default=False,
@@ -49,7 +34,6 @@ class BreweryDrmComputeWizard(models.TransientModel):
     def action_compute(self):
         self.ensure_one()
         period = self.period_id
-
         if period.state not in ('draft', 'computed'):
             raise UserError('La période doit être en brouillon ou calculé.')
 
@@ -70,20 +54,18 @@ class BreweryDrmComputeWizard(models.TransientModel):
         opening_stocks = self._get_opening_stocks(period)
 
         lines_to_create = []
-        for (category_id, zone_type), data in aggregated.items():
-            opening = opening_stocks.get((category_id, zone_type), 0.0)
-            avg_degree = (
-                data['degree_weighted_sum'] / data['exits_hl']
-                if data['exits_hl'] else 0.0
-            )
+        for (category_id, zone_type, lot_id), data in aggregated.items():
+            key_open = (category_id, zone_type, lot_id)
+            opening = opening_stocks.get(key_open, 0.0)
             lines_to_create.append({
                 'period_id': period.id,
                 'excise_category_id': category_id,
                 'zone_type': zone_type,
+                'lot_id': lot_id or False,
                 'stock_opening_hl': opening,
                 'entries_hl': data['entries_hl'],
                 'exits_hl': data['exits_hl'],
-                'avg_degree': avg_degree,
+                'avg_degree': data['degree'],
                 'move_count': data['move_count'],
             })
 
@@ -113,27 +95,23 @@ class BreweryDrmComputeWizard(models.TransientModel):
         return self.env['stock.move.line'].search(domain)
 
     def _qty_to_hl(self, sml):
-        """
-        Convertit la quantité d'un stock.move.line en hectolitres.
-
-        - Si le produit a volume_per_unit > 0 : produit en Unités (bouteilles)
-          → HL = qty × volume_per_unit / 100
-        - Sinon : produit supposé en Litres
-          → HL = qty / 100
-        """
+        """Convertit qty en HL selon l'unité du produit."""
         qty = sml.quantity
-        product = sml.product_id
-        vol_per_unit = product.product_tmpl_id.volume_per_unit
-        if vol_per_unit > 0:
-            return qty * vol_per_unit / 100.0
-        else:
-            return qty / 100.0
+        vol = sml.product_id.product_tmpl_id.volume_per_unit
+        if vol and vol > 0:
+            return qty * vol / 100.0
+        return qty / 100.0
 
     def _aggregate_moves(self, move_lines):
+        """
+        Agrège par (category_id, zone_type, lot_id).
+        Le degré est repris depuis le produit (identique pour tous les
+        mouvements d'un même lot du même produit).
+        """
         aggregated = defaultdict(lambda: {
             'entries_hl': 0.0,
             'exits_hl': 0.0,
-            'degree_weighted_sum': 0.0,
+            'degree': 0.0,
             'move_count': 0,
         })
 
@@ -142,56 +120,34 @@ class BreweryDrmComputeWizard(models.TransientModel):
             dst_zone = sml.location_dest_id.excise_zone
             product = sml.product_id
             category_id = product.excise_category_id.id
+            lot_id = sml.lot_id.id if sml.lot_id else False
             qty_hl = self._qty_to_hl(sml)
             degree = product.alcohol_degree
 
+            def _add(zone, is_entry):
+                k = (category_id, zone, lot_id)
+                aggregated[k]['degree'] = degree  # fixe par produit
+                aggregated[k]['move_count'] += 1
+                if is_entry:
+                    aggregated[k]['entries_hl'] += qty_hl
+                else:
+                    aggregated[k]['exits_hl'] += qty_hl
+
             if src_zone == 'none' and dst_zone == 'suspensif':
-                # Entrée en suspensif (brassage terminé → fermenteur)
-                key = (category_id, 'suspensif')
-                aggregated[key]['entries_hl'] += qty_hl
-                aggregated[key]['move_count'] += 1
-
+                _add('suspensif', True)
             elif src_zone == 'suspensif' and dst_zone == 'none':
-                # MISE À CONSOMMATION : sortie fermenteur → production/embouteillage
-                # C'est ici que le DA est dû
-                key = (category_id, 'suspensif')
-                aggregated[key]['exits_hl'] += qty_hl
-                aggregated[key]['degree_weighted_sum'] += qty_hl * degree
-                aggregated[key]['move_count'] += 1
-
+                _add('suspensif', False)
             elif src_zone == 'suspensif' and dst_zone == 'acquitte':
-                # Mise à conso directe suspensif → acquitté (sans passer par production)
-                key_susp = (category_id, 'suspensif')
-                aggregated[key_susp]['exits_hl'] += qty_hl
-                aggregated[key_susp]['degree_weighted_sum'] += qty_hl * degree
-                aggregated[key_susp]['move_count'] += 1
-                key_acq = (category_id, 'acquitte')
-                aggregated[key_acq]['entries_hl'] += qty_hl
-                aggregated[key_acq]['move_count'] += 1
-
+                _add('suspensif', False)
+                _add('acquitte', True)
             elif src_zone == 'none' and dst_zone == 'acquitte':
-                # Entrée en acquitté (bouteilles finies → Stock PF)
-                key = (category_id, 'acquitte')
-                aggregated[key]['entries_hl'] += qty_hl
-                aggregated[key]['move_count'] += 1
-
+                _add('acquitte', True)
             elif src_zone == 'acquitte' and dst_zone == 'none':
-                # Sortie acquitté (vente, sortie stock PF)
-                key = (category_id, 'acquitte')
-                aggregated[key]['exits_hl'] += qty_hl
-                aggregated[key]['degree_weighted_sum'] += qty_hl * degree
-                aggregated[key]['move_count'] += 1
-
+                _add('acquitte', False)
             elif src_zone == 'acquitte' and dst_zone == 'suspensif':
-                # Retour en suspensif (cas exceptionnel)
-                key_acq = (category_id, 'acquitte')
-                aggregated[key_acq]['exits_hl'] += qty_hl
-                aggregated[key_acq]['move_count'] += 1
-                key_susp = (category_id, 'suspensif')
-                aggregated[key_susp]['entries_hl'] += qty_hl
-                aggregated[key_susp]['move_count'] += 1
-
-            # Transferts internes (suspensif↔suspensif, acquitté↔acquitté) : ignorés
+                _add('acquitte', False)
+                _add('suspensif', True)
+            # Transferts internes : ignorés
 
         return aggregated
 
@@ -206,6 +162,7 @@ class BreweryDrmComputeWizard(models.TransientModel):
             return {}
 
         return {
-            (line.excise_category_id.id, line.zone_type): line.stock_closing_hl
-            for line in previous.line_ids
+            (l.excise_category_id.id, l.zone_type, l.lot_id.id if l.lot_id else False):
+            l.stock_closing_hl
+            for l in previous.line_ids
         }
