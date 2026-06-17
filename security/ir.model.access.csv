@@ -1,0 +1,9 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_brewery_excise_category_user,brewery.excise.category user,model_brewery_excise_category,base.group_user,1,0,0,0
+access_brewery_excise_category_manager,brewery.excise.category manager,model_brewery_excise_category,base.group_system,1,1,1,1
+access_brewery_drm_period_user,brewery.drm.period user,model_brewery_drm_period,base.group_user,1,0,0,0
+access_brewery_drm_period_manager,brewery.drm.period manager,model_brewery_drm_period,base.group_system,1,1,1,1
+access_brewery_drm_line_user,brewery.drm.line user,model_brewery_drm_line,base.group_user,1,0,0,0
+access_brewery_drm_line_manager,brewery.drm.line manager,model_brewery_drm_line,base.group_system,1,1,1,1
+access_brewery_drm_compute_wizard,brewery.drm.compute.wizard,model_brewery_drm_compute_wizard,base.group_system,1,1,1,1
+access_brewery_drm_excel,brewery.drm.excel,model_brewery_drm_excel,base.group_system,1,1,1,1

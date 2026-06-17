@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ════════════════════════════════════════════════════════════
+         LISTE DES PÉRIODES DRM
+    ════════════════════════════════════════════════════════════ -->
+    <record id="view_brewery_drm_period_list" model="ir.ui.view">
+        <field name="name">brewery.drm.period.list</field>
+        <field name="model">brewery.drm.period</field>
+        <field name="arch" type="xml">
+            <list string="Périodes DRM"
+                  decoration-success="state == 'exported'"
+                  decoration-info="state == 'validated'"
+                  decoration-warning="state == 'computed'"
+                  decoration-muted="state == 'draft'">
+                <field name="name"/>
+                <field name="date_from"/>
+                <field name="date_to"/>
+                <field name="total_entries_hl" string="Entrées (HL)" digits="[12,4]"/>
+                <field name="total_exits_hl" string="Sorties (HL)" digits="[12,4]"/>
+                <field name="total_da_base" string="VAP (HLap)" digits="[12,4]"/>
+                <field name="total_da_amount" string="DA dû (€)" digits="[12,2]"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'exported'"
+                       decoration-info="state == 'validated'"
+                       decoration-warning="state == 'computed'"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- ════════════════════════════════════════════════════════════
+         FORMULAIRE PÉRIODE DRM
+    ════════════════════════════════════════════════════════════ -->
+    <record id="view_brewery_drm_period_form" model="ir.ui.view">
+        <field name="name">brewery.drm.period.form</field>
+        <field name="model">brewery.drm.period</field>
+        <field name="arch" type="xml">
+            <form string="Période DRM">
+                <header>
+                    <button name="action_compute" string="Calculer" type="object"
+                            class="btn-primary"
+                            invisible="state not in ('draft', 'computed')"/>
+                    <button name="action_validate" string="Valider" type="object"
+                            class="btn-primary"
+                            confirm="Valider la DRM la rend non modifiable. Continuer ?"
+                            invisible="state != 'computed'"/>
+                    <button name="action_export_excel" string="Exporter Excel" type="object"
+                            class="btn-secondary"
+                            invisible="state not in ('validated', 'exported')"/>
+                    <button name="action_reset_draft" string="Remettre en brouillon" type="object"
+                            class="btn-secondary"
+                            invisible="state not in ('computed', 'validated')"/>
+                    <field name="state" widget="statusbar"
+                           statusbar_visible="draft,computed,validated,exported"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="display_name" readonly="1"/>
+                        </h1>
+                        <h2>
+                            <field name="name" readonly="1"/>
+                        </h2>
+                    </div>
+
+                    <group>
+                        <group string="Période">
+                            <field name="date_from"
+                                   readonly="state != 'draft'"/>
+                            <field name="date_to"
+                                   readonly="state != 'draft'"/>
+                            <field name="company_id" groups="base.group_multi_company"
+                                   readonly="state != 'draft'"/>
+                        </group>
+                        <group string="Totaux période">
+                            <field name="total_entries_hl" readonly="1" digits="[12,4]"/>
+                            <field name="total_exits_hl" readonly="1" digits="[12,4]"/>
+                            <field name="total_da_base" readonly="1" digits="[12,4]"/>
+                            <field name="total_da_amount" readonly="1" digits="[12,2]"
+                                   class="fw-bold text-danger"/>
+                        </group>
+                    </group>
+
+                    <!-- Bannière export -->
+                    <div class="alert alert-success" role="alert"
+                         invisible="state != 'exported'">
+                        <strong>DRM exportée</strong> le
+                        <field name="exported_on" readonly="1" class="d-inline"/>
+                        — Pensez à saisir les données sur le portail PRODOUANE.
+                    </div>
+
+                    <!-- Lignes DRM -->
+                    <notebook>
+                        <page string="Comptabilité matière" name="lines">
+                            <field name="line_ids"
+                                   readonly="state in ('validated', 'exported')">
+                                <list editable="bottom"
+                                      decoration-warning="zone_type == 'suspensif'"
+                                      decoration-success="zone_type == 'acquitte'">
+                                    <field name="excise_category_id" optional="show"/>
+                                    <field name="zone_type" optional="show"/>
+                                    <field name="stock_opening_hl" optional="show" digits="[12,4]"/>
+                                    <field name="entries_hl" optional="show" digits="[12,4]"/>
+                                    <field name="exits_hl" optional="show" digits="[12,4]"/>
+                                    <field name="stock_closing_hl" optional="show" digits="[12,4]"
+                                           readonly="1"/>
+                                    <field name="avg_degree" optional="show" digits="[5,2]"/>
+                                    <field name="da_base" optional="show" digits="[12,4]"
+                                           readonly="1"/>
+                                    <field name="da_amount" optional="show" digits="[12,2]"
+                                           readonly="1" sum="Total DA dû (€)"/>
+                                    <field name="move_count" optional="hide" readonly="1"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Notes" name="notes">
+                            <field name="notes" placeholder="Observations pour les douanes..."/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- ════════════════════════════════════════════════════════════
+         WIZARD DE CALCUL
+    ════════════════════════════════════════════════════════════ -->
+    <record id="view_brewery_drm_compute_wizard" model="ir.ui.view">
+        <field name="name">brewery.drm.compute.wizard.form</field>
+        <field name="model">brewery.drm.compute.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Calculer la DRM">
+                <sheet>
+                    <div class="alert alert-info" role="alert">
+                        <strong>Calcul automatique</strong> — Le wizard va lire tous les
+                        mouvements de stock validés sur la période et les agréger par
+                        catégorie d'accise et zone douanière.
+                        Les lignes existantes seront écrasées.
+                    </div>
+                    <group>
+                        <field name="period_id" readonly="1"/>
+                        <field name="date_from" readonly="1"/>
+                        <field name="date_to" readonly="1"/>
+                        <field name="include_internal_transfers"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_compute" string="Lancer le calcul"
+                            type="object" class="btn-primary"/>
+                    <button string="Annuler" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- ════════════════════════════════════════════════════════════
+         ACTION
+    ════════════════════════════════════════════════════════════ -->
+    <record id="action_brewery_drm_period" model="ir.actions.act_window">
+        <field name="name">Déclarations DRM</field>
+        <field name="res_model">brewery.drm.period</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Créez votre première période DRM
+            </p>
+            <p>
+                Définissez la période mensuelle puis lancez le calcul automatique
+                pour générer la comptabilité matière depuis vos mouvements de stock.
+            </p>
+        </field>
+    </record>
+
+</odoo>

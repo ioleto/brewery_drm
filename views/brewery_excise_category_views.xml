@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ── Liste ─────────────────────────────────────────────────── -->
+    <record id="view_brewery_excise_category_list" model="ir.ui.view">
+        <field name="name">brewery.excise.category.list</field>
+        <field name="model">brewery.excise.category</field>
+        <field name="arch" type="xml">
+            <list string="Catégories d'accise" decoration-muted="not active">
+                <field name="name"/>
+                <field name="code_nc"/>
+                <field name="degree_min" string="° min" digits="[5,2]"/>
+                <field name="degree_max" string="° max" digits="[5,2]"/>
+                <field name="rate_per_hl_degree" string="Taux (€/HLap)" digits="[10,4]"/>
+                <field name="product_count" string="Produits"/>
+                <field name="active" column_invisible="True"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- ── Formulaire ────────────────────────────────────────────── -->
+    <record id="view_brewery_excise_category_form" model="ir.ui.view">
+        <field name="name">brewery.excise.category.form</field>
+        <field name="model">brewery.excise.category</field>
+        <field name="arch" type="xml">
+            <form string="Catégorie d'accise">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="Ex : Bière > 2,8° ≤ 5,5°"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Identification douanière">
+                            <field name="code_nc" placeholder="Ex : 2203 00 01"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Tranche alcoométrique">
+                            <field name="degree_min" widget="float" digits="[5,2]"/>
+                            <field name="degree_max" widget="float" digits="[5,2]"
+                                   help="Laisser à 0 pour une tranche sans limite supérieure"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Fiscalité">
+                            <field name="rate_per_hl_degree" digits="[10,4]"
+                                   help="Taux en euros par hectolitre d'alcool pur — à mettre à jour chaque année"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Produits associés" name="products">
+                            <field name="product_ids" readonly="1">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="alcohol_degree" string="Degré (°)"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- ── Action ────────────────────────────────────────────────── -->
+    <record id="action_brewery_excise_category" model="ir.actions.act_window">
+        <field name="name">Catégories d'accise</field>
+        <field name="res_model">brewery.excise.category</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Créez votre première catégorie d'accise
+            </p>
+            <p>
+                Définissez les tranches d'imposition selon le titre alcoométrique
+                et renseignez les taux de droits d'accise applicables.
+            </p>
+        </field>
+    </record>
+
+</odoo>

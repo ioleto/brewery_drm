@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_product_template_brewery_form" model="ir.ui.view">
+        <field name="name">product.template.brewery.form</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_only_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="Accises &amp; Douanes" name="brewery_excise"
+                      invisible="type not in ('consu', 'product')">
+                    <group>
+                        <group string="Soumission aux droits d'accise">
+                            <field name="is_excise_product"/>
+                            <field name="alcohol_degree"
+                                   invisible="not is_excise_product"
+                                   required="is_excise_product"
+                                   digits="[5,2]"/>
+                            <field name="excise_category_id"
+                                   invisible="not is_excise_product"
+                                   required="is_excise_product"
+                                   options="{'no_create': True}"/>
+                            <field name="volume_per_unit"
+                                   invisible="not is_excise_product"
+                                   digits="[8,4]"
+                                   help="Renseigner UNIQUEMENT pour les produits stockés en Unités (bouteilles, fûts).&#10;Ex : 0.33 pour une bouteille 33 cl, 0.75 pour une 75 cl.&#10;Laisser à 0 pour les produits en Litres (brassins)."/>
+                        </group>
+                        <group string="Aide" invisible="not is_excise_product">
+                            <div class="text-muted">
+                                <p>
+                                    <strong>Produit en Litres</strong> (brassin, cuve) :<br/>
+                                    → Volume par unité = 0<br/>
+                                    → HL = quantité ÷ 100<br/>
+                                    <br/>
+                                    <strong>Produit en Unités</strong> (bouteille, fût) :<br/>
+                                    → Renseigner le volume par unité<br/>
+                                    → HL = quantité × volume ÷ 100<br/>
+                                    <br/>
+                                    <strong>DA dû</strong> = VAP × taux catégorie<br/>
+                                    <strong>VAP</strong> = HL sortis du suspensif × degré ÷ 100
+                                </p>
+                            </div>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

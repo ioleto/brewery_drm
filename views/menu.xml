@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Menu racine dans l'app Inventaire -->
+    <menuitem id="menu_brewery_drm_root"
+              name="Douanes / DRM"
+              parent="stock.menu_stock_root"
+              sequence="99"/>
+
+    <menuitem id="menu_brewery_drm_periods"
+              name="Déclarations DRM"
+              parent="menu_brewery_drm_root"
+              action="action_brewery_drm_period"
+              sequence="10"/>
+
+    <menuitem id="menu_brewery_excise_config"
+              name="Catégories d'accise"
+              parent="menu_brewery_drm_root"
+              action="action_brewery_excise_category"
+              sequence="20"/>
+
+</odoo>
