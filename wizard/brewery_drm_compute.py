@@ -40,17 +40,54 @@ class BreweryDrmComputeWizard(models.TransientModel):
         period.line_ids.unlink()
         moves = self._get_excise_moves()
 
+        accounting_method = period.company_id.brewery_drm_accounting_method or 'all_moves'
+        
         if not moves:
-            raise UserError(
-                'Aucun mouvement de stock trouvé pour des produits accisables '
-                f'entre le {period.date_from} et le {period.date_to}.\n\n'
-                'Vérifiez que :\n'
-                '• Les produits ont le champ "Soumis aux accises" coché\n'
-                '• Les emplacements ont une "Zone douanière" configurée\n'
-                '• Les ordres de fabrication/transferts sont bien validés'
-            )
+            if accounting_method == 'bottling_only':
+                # En mode "embouteillage uniquement", une DRM vide est normal
+                # (aucun embouteillage ce mois-ci)
+                period.write({'state': 'computed'})
+                return {
+                    'type': 'ir.actions.act_window',
+                    'res_model': 'brewery.drm.period',
+                    'res_id': period.id,
+                    'view_mode': 'form',
+                    'target': 'current',
+                }
+            else:
+                raise UserError(
+                    'Aucun mouvement de stock trouvé pour des produits accisables '
+                    f'entre le {period.date_from} et le {period.date_to}.\n\n'
+                    'Vérifiez que :\n'
+                    '• Les produits ont le champ "Soumis aux accises" coché\n'
+                    '• Les emplacements ont une "Zone douanière" configurée\n'
+                    '• Les ordres de fabrication/transferts sont bien validés'
+                )
 
         aggregated = self._aggregate_moves(moves)
+        
+        # Après filtrage selon la méthode comptable, vérifier si des lignes existent
+        if not aggregated:
+            if accounting_method == 'bottling_only':
+                # Aucun embouteillage ce mois-ci : comportement normal
+                period.write({'state': 'computed'})
+                return {
+                    'type': 'ir.actions.act_window',
+                    'res_model': 'brewery.drm.period',
+                    'res_id': period.id,
+                    'view_mode': 'form',
+                    'target': 'current',
+                }
+            else:
+                raise UserError(
+                    'Aucun mouvement accisable comptabilisable n\'a été trouvé '
+                    f'entre le {period.date_from} et le {period.date_to}.\n\n'
+                    'Vérifiez que :\n'
+                    '• Les produits ont le champ "Soumis aux accises" coché\n'
+                    '• Les emplacements ont une "Zone douanière" configurée\n'
+                    '• Les ordres de fabrication/transferts sont bien validés'
+                )
+        
         opening_stocks = self._get_opening_stocks(period)
 
         lines_to_create = []
@@ -107,6 +144,10 @@ class BreweryDrmComputeWizard(models.TransientModel):
         Agrège par (category_id, zone_type, lot_id).
         Le degré est repris depuis le produit (identique pour tous les
         mouvements d'un même lot du même produit).
+
+        La méthode comptable détermine quels mouvements sont comptabilisés :
+        - 'all_moves' : tous les transferts entre zones (défaut)
+        - 'bottling_only' : uniquement embouteillage (suspensif → acquitte)
         """
         aggregated = defaultdict(lambda: {
             'entries_hl': 0.0,
@@ -114,6 +155,8 @@ class BreweryDrmComputeWizard(models.TransientModel):
             'degree': 0.0,
             'move_count': 0,
         })
+
+        accounting_method = self.period_id.company_id.brewery_drm_accounting_method or 'all_moves'
 
         for sml in move_lines:
             src_zone = sml.location_id.excise_zone
@@ -133,21 +176,32 @@ class BreweryDrmComputeWizard(models.TransientModel):
                 else:
                     aggregated[k]['exits_hl'] += qty_hl
 
-            if src_zone == 'none' and dst_zone == 'suspensif':
-                _add('suspensif', True)
-            elif src_zone == 'suspensif' and dst_zone == 'none':
-                _add('suspensif', False)
-            elif src_zone == 'suspensif' and dst_zone == 'acquitte':
-                _add('suspensif', False)
-                _add('acquitte', True)
-            elif src_zone == 'none' and dst_zone == 'acquitte':
-                _add('acquitte', True)
-            elif src_zone == 'acquitte' and dst_zone == 'none':
-                _add('acquitte', False)
-            elif src_zone == 'acquitte' and dst_zone == 'suspensif':
-                _add('acquitte', False)
-                _add('suspensif', True)
-            # Transferts internes : ignorés
+            # ── Logique de comptabilisation selon la méthode ────────────
+            if accounting_method == 'bottling_only':
+                # Mode "Uniquement embouteillage" :
+                # Ne compter QUE les transferts du suspensif vers acquitté
+                if src_zone == 'suspensif' and dst_zone == 'acquitte':
+                    _add('suspensif', False)
+                    _add('acquitte', True)
+                # Les autres mouvements sont complètement ignorés
+                # (y compris les brassins none→suspensif, sorties hors DA, etc.)
+            else:
+                # Mode "Tous les mouvements" (all_moves) : comportement originel
+                if src_zone == 'none' and dst_zone == 'suspensif':
+                    _add('suspensif', True)
+                elif src_zone == 'suspensif' and dst_zone == 'none':
+                    _add('suspensif', False)
+                elif src_zone == 'suspensif' and dst_zone == 'acquitte':
+                    _add('suspensif', False)
+                    _add('acquitte', True)
+                elif src_zone == 'none' and dst_zone == 'acquitte':
+                    _add('acquitte', True)
+                elif src_zone == 'acquitte' and dst_zone == 'none':
+                    _add('acquitte', False)
+                elif src_zone == 'acquitte' and dst_zone == 'suspensif':
+                    _add('acquitte', False)
+                    _add('suspensif', True)
+                # Transferts internes : ignorés
 
         return aggregated
 

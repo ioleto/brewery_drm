@@ -11,6 +11,9 @@
                         <field name="numero_agrement_accise"
                                placeholder="Ex : FR00012345678"
                                help="Numéro d'agrément d'entrepositaire agréé (13 caractères). Obligatoire pour l'export DTI+."/>
+                        <field name="brewery_drm_accounting_method"
+                               widget="radio"
+                               help="Définit comment les mouvements de stock sont comptabilisés en DRM."/>
                     </group>
                     <div class="text-muted">
                         <p>
