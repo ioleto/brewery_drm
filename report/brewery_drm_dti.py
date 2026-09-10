@@ -1,4 +1,5 @@
 import base64
+from collections import OrderedDict
 from xml.etree import ElementTree as ET
 from xml.dom import minidom
 from odoo import fields, models
@@ -85,15 +86,15 @@ class BreweryDrmDti(models.AbstractModel):
         da = period.line_ids.filtered(lambda l: l.zone_type == 'acquitte')
         if da:
             da_el = _e(root, 'droits-acquittes')
-            for line in da.sorted(lambda l: l.excise_category_id.degree_min):
-                self._produit_da(da_el, line)
+            for agg in self._aggregate_by_category(da):
+                self._produit_da(da_el, agg)
 
         # Droits suspendus (HD — fermenteurs)
         hd = period.line_ids.filtered(lambda l: l.zone_type == 'suspensif')
         if hd:
             ds_el = _e(root, 'droits-suspendus')
-            for line in hd.sorted(lambda l: l.excise_category_id.degree_min):
-                self._produit_hd(ds_el, line)
+            for agg in self._aggregate_by_category(hd):
+                self._produit_hd(ds_el, agg)
 
         xml_bytes = self._to_xml(root)
         fname = f'DTI_DRM_{period.date_from.strftime("%Y_%m")}_{num}.xml'
@@ -112,64 +113,108 @@ class BreweryDrmDti(models.AbstractModel):
             'target': 'self',
         }
 
-    def _produit_hd(self, parent, line):
+    def _aggregate_by_category(self, lines):
+        """
+        Regroupe les lignes DRM (une par lot/cuve Odoo) par catégorie
+        d'accise, car le XSD DTI+ n'admet qu'un seul <produit> — donc un
+        seul libelle-personnalise — par catégorie et par zone. Sans ce
+        regroupement, deux cuves de la même catégorie (ex. "Blonde > 2.8")
+        produisent deux <produit> avec le même libellé, ce que CIEL rejette.
+
+        Le TAV (degré) est pondéré par les volumes de chaque lot plutôt
+        que simplement moyenné, pour rester représentatif quand les lots
+        d'une même catégorie ont des degrés légèrement différents.
+        """
+        grouped = OrderedDict()
+        for line in lines.sorted(lambda l: l.excise_category_id.degree_min):
+            cat = line.excise_category_id
+            agg = grouped.setdefault(cat.id, {
+                'category': cat,
+                'stock_opening_hl': 0.0,
+                'entries_hl': 0.0,
+                'exits_hl': 0.0,
+                'stock_closing_hl': 0.0,
+                'degree_weight': 0.0,
+                'degree_sum': 0.0,
+                'notes': [],
+            })
+            agg['stock_opening_hl'] += line.stock_opening_hl
+            agg['entries_hl'] += line.entries_hl
+            agg['exits_hl'] += line.exits_hl
+            agg['stock_closing_hl'] += line.stock_closing_hl
+            weight = line.exits_hl or line.entries_hl or 0.0
+            agg['degree_weight'] += weight
+            agg['degree_sum'] += weight * (line.avg_degree or 0.0)
+            if line.notes:
+                agg['notes'].append(line.notes)
+
+        result = []
+        for agg in grouped.values():
+            agg['avg_degree'] = (
+                agg['degree_sum'] / agg['degree_weight'] if agg['degree_weight'] else 0.0
+            )
+            agg['notes'] = '\n'.join(agg['notes'])
+            result.append(agg)
+        return result
+
+    def _produit_hd(self, parent, agg):
         """
         Balance droits suspendus (HD).
         Mapping :
           entries_hl → volume-produit  (brassage/fabrication)
           exits_hl   → sorties-avec-paiement-annee-courante  (mise à conso = DA dû)
         """
-        cat = line.excise_category_id
+        cat = agg['category']
         p = _e(parent, 'produit')
         _ev(p, 'libelle-personnalise', (cat.name or '')[:200])
         _ev(p, 'libelle-fiscal', cat.libelle_fiscal_dti)
-        if line.avg_degree and line.avg_degree > 0.5:
-            _ev(p, 'tav', f'{line.avg_degree:.2f}')
+        if agg['avg_degree'] and agg['avg_degree'] > 0.5:
+            _ev(p, 'tav', f'{agg["avg_degree"]:.2f}')
 
         bs = _e(p, 'balance-stock')
-        _ev(bs, 'stock-debut-periode', _vol_stock(line.stock_opening_hl))
+        _ev(bs, 'stock-debut-periode', _vol_stock(agg['stock_opening_hl']))
 
-        if line.entries_hl:
+        if agg['entries_hl']:
             ep = _e(bs, 'entrees-periode')
-            _ev(ep, 'volume-produit', _vol(line.entries_hl))
+            _ev(ep, 'volume-produit', _vol(agg['entries_hl']))
 
-        if line.exits_hl:
+        if agg['exits_hl']:
             sp = _e(bs, 'sorties-periode')
             samd = _e(sp, 'sorties-avec-paiement-droits')
-            _ev(samd, 'sorties-avec-paiement-annee-courante', _vol(line.exits_hl))
+            _ev(samd, 'sorties-avec-paiement-annee-courante', _vol(agg['exits_hl']))
 
-        _ev(bs, 'stock-fin-periode', _vol_stock(line.stock_closing_hl))
-        if line.notes:
-            _ev(p, 'observations', line.notes[:512])
+        _ev(bs, 'stock-fin-periode', _vol_stock(agg['stock_closing_hl']))
+        if agg['notes']:
+            _ev(p, 'observations', agg['notes'][:512])
 
-    def _produit_da(self, parent, line):
+    def _produit_da(self, parent, agg):
         """
         Balance droits acquittés (DA).
         Mapping :
           entries_hl → achats
           exits_hl   → ventes
         """
-        cat = line.excise_category_id
+        cat = agg['category']
         p = _e(parent, 'produit')
         _ev(p, 'libelle-personnalise', (cat.name or '')[:200])
         _ev(p, 'libelle-fiscal', cat.libelle_fiscal_dti)
-        if line.avg_degree and line.avg_degree > 0.5:
-            _ev(p, 'tav', f'{line.avg_degree:.2f}')
+        if agg['avg_degree'] and agg['avg_degree'] > 0.5:
+            _ev(p, 'tav', f'{agg["avg_degree"]:.2f}')
 
         bs = _e(p, 'balance-stock')
-        _ev(bs, 'stock-debut-periode', _vol_stock(line.stock_opening_hl))
+        _ev(bs, 'stock-debut-periode', _vol_stock(agg['stock_opening_hl']))
 
-        if line.entries_hl:
+        if agg['entries_hl']:
             ep = _e(bs, 'entrees-periode')
-            _ev(ep, 'achats', _vol(line.entries_hl))
+            _ev(ep, 'achats', _vol(agg['entries_hl']))
 
-        if line.exits_hl:
+        if agg['exits_hl']:
             sp = _e(bs, 'sorties-periode')
-            _ev(sp, 'ventes', _vol(line.exits_hl))
+            _ev(sp, 'ventes', _vol(agg['exits_hl']))
 
-        _ev(bs, 'stock-fin-periode', _vol_stock(line.stock_closing_hl))
-        if line.notes:
-            _ev(p, 'observations', line.notes[:512])
+        _ev(bs, 'stock-fin-periode', _vol_stock(agg['stock_closing_hl']))
+        if agg['notes']:
+            _ev(p, 'observations', agg['notes'][:512])
 
     def _to_xml(self, root):
         raw = ET.tostring(root, encoding='unicode')
