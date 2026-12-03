@@ -11,6 +11,10 @@ class BreweryDrmLine(models.Model):
 
     NB : Contrairement aux spiritueux (taxés en €/HLap avec division par 100),
     la bière est taxée en €/hl/degré — pas de division par 100 !
+
+    Pertes : la part des sorties qui part vers un emplacement « Pertes »
+    (loss_hl) est exclue de la base taxable. Elle reste une sortie physique
+    (le stock baisse) mais n'est pas une mise à la consommation.
     """
     _name = 'brewery.drm.line'
     _description = 'Ligne de DRM brasserie'
@@ -67,6 +71,22 @@ class BreweryDrmLine(models.Model):
         digits=(12, 4),
         default=0.0,
     )
+    loss_hl = fields.Float(
+        string='Dont pertes (HL)',
+        digits=(12, 4),
+        default=0.0,
+        help='Part des sorties envoyée vers un emplacement « Pertes » '
+             '(casse, destruction). Exclue de la base taxable ; déclarée en '
+             '« autres sorties » dans le DTI+.',
+    )
+    net_exits_hl = fields.Float(
+        string='Sorties hors pertes (HL)',
+        digits=(12, 4),
+        compute='_compute_closing_and_da',
+        store=True,
+        help='Sorties moins pertes : volume réellement mis à la consommation '
+             '(HD) ou vendu (DA).',
+    )
     stock_closing_hl = fields.Float(
         string='Stock clôture (HL)',
         digits=(12, 4),
@@ -99,7 +119,7 @@ class BreweryDrmLine(models.Model):
     move_count = fields.Integer(string='Nb mouvements', default=0)
     notes = fields.Text(string='Notes')
 
-    @api.depends('stock_opening_hl', 'entries_hl', 'exits_hl',
+    @api.depends('stock_opening_hl', 'entries_hl', 'exits_hl', 'loss_hl',
                  'avg_degree', 'excise_category_id.rate_per_hl_degree', 'zone_type')
     def _compute_closing_and_da(self):
         for line in self:
@@ -107,10 +127,13 @@ class BreweryDrmLine(models.Model):
             line.stock_closing_hl = (
                 line.stock_opening_hl + line.entries_hl - line.exits_hl
             )
+            # Sorties hors pertes (les pertes ne sont ni vendues ni taxées)
+            line.net_exits_hl = max(line.exits_hl - line.loss_hl, 0.0)
             # DA calculé sur les SORTIES du suspensif (= mise à la consommation)
-            # Formule bière FR : HL × degré × taux (€/hl/degré) — sans division par 100
-            if line.zone_type == 'suspensif' and line.exits_hl and line.avg_degree:
-                line.da_base = line.exits_hl * line.avg_degree
+            # hors pertes. Formule bière FR : HL × degré × taux (€/hl/degré)
+            # — sans division par 100
+            if line.zone_type == 'suspensif' and line.net_exits_hl and line.avg_degree:
+                line.da_base = line.net_exits_hl * line.avg_degree
                 rate = (line.excise_category_id.rate_per_hl_degree
                         if line.excise_category_id else 0.0)
                 line.da_amount = line.da_base * rate

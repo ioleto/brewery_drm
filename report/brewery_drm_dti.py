@@ -20,6 +20,11 @@ def _vol_stock(v):
     return f'{float(v or 0):.5f}'
 
 
+# Longueurs maximales imposées par le XSD DTI+ (v1.0.25)
+MAX_LIBELLE = 100      # libelle-personnalise
+MAX_OBSERVATIONS = 250  # observations
+
+
 def _e(parent, tag):
     return ET.SubElement(parent, NSP + tag)
 
@@ -36,6 +41,11 @@ class BreweryDrmDti(models.AbstractModel):
 
     Conforme au XSD v1.0.24 / documentation fonctionnelle v18 (nov. 2025).
     Namespace : http://douane.finances.gouv.fr/app/ciel/dtiplus/v1
+
+    Pertes (emplacements de zone « Pertes ») : déclarées en « autres-sorties »
+    (HD : sorties-sans-paiement-droits ; DA : sorties-periode), jamais en
+    sortie avec paiement des droits. Le XSD impose alors une observation
+    (RG18) : elle est générée automatiquement.
 
     Seules les balances de stocks sont exportées (HD + DA).
     Les CRD, documents d'accompagnement et statistiques
@@ -133,6 +143,7 @@ class BreweryDrmDti(models.AbstractModel):
                 'stock_opening_hl': 0.0,
                 'entries_hl': 0.0,
                 'exits_hl': 0.0,
+                'loss_hl': 0.0,
                 'stock_closing_hl': 0.0,
                 'degree_weight': 0.0,
                 'degree_sum': 0.0,
@@ -141,6 +152,7 @@ class BreweryDrmDti(models.AbstractModel):
             agg['stock_opening_hl'] += line.stock_opening_hl
             agg['entries_hl'] += line.entries_hl
             agg['exits_hl'] += line.exits_hl
+            agg['loss_hl'] += line.loss_hl
             agg['stock_closing_hl'] += line.stock_closing_hl
             weight = line.exits_hl or line.entries_hl or 0.0
             agg['degree_weight'] += weight
@@ -157,19 +169,45 @@ class BreweryDrmDti(models.AbstractModel):
             result.append(agg)
         return result
 
+    @staticmethod
+    def _libelle(cat):
+        """libelle-personnalise : 1 à 100 caractères (XSD)."""
+        return (cat.name or cat.libelle_fiscal_dti or '')[:MAX_LIBELLE]
+
+    @staticmethod
+    def _observations(agg):
+        """
+        Observations de la balance (250 caractères max). Obligatoires dès
+        qu'« autres-sorties » est renseigné (RG18) : on y mentionne les pertes.
+        """
+        parts = []
+        if agg['loss_hl'] >= 0.000005:
+            parts.append(
+                f'Pertes (casse, destruction) : {agg["loss_hl"]:.5f} hl'
+            )
+        if agg['notes']:
+            parts.append(agg['notes'])
+        return ' | '.join(parts)[:MAX_OBSERVATIONS]
+
     def _produit_hd(self, parent, agg):
         """
         Balance droits suspendus (HD).
         Mapping :
           entries_hl → volume-produit  (brassage/fabrication)
-          exits_hl   → sorties-avec-paiement-annee-courante  (mise à conso = DA dû)
+          exits_hl − pertes → sorties-avec-paiement-annee-courante  (mise à conso = DA dû)
+          pertes            → sorties-sans-paiement-droits / autres-sorties
         """
         cat = agg['category']
         p = _e(parent, 'produit')
-        _ev(p, 'libelle-personnalise', (cat.name or '')[:200])
+        _ev(p, 'libelle-personnalise', self._libelle(cat))
         _ev(p, 'libelle-fiscal', cat.libelle_fiscal_dti)
         if agg['avg_degree'] and agg['avg_degree'] > 0.5:
             _ev(p, 'tav', f'{agg["avg_degree"]:.2f}')
+
+        # XSD : observations AVANT balance-stock
+        obs = self._observations(agg)
+        if obs:
+            _ev(p, 'observations', obs)
 
         bs = _e(p, 'balance-stock')
         _ev(bs, 'stock-debut-periode', _vol_stock(agg['stock_opening_hl']))
@@ -178,28 +216,37 @@ class BreweryDrmDti(models.AbstractModel):
             ep = _e(bs, 'entrees-periode')
             _ev(ep, 'volume-produit', _vol(agg['entries_hl']))
 
-        if agg['exits_hl']:
+        net = max(agg['exits_hl'] - agg['loss_hl'], 0.0)
+        if net or agg['loss_hl']:
             sp = _e(bs, 'sorties-periode')
-            samd = _e(sp, 'sorties-avec-paiement-droits')
-            _ev(samd, 'sorties-avec-paiement-annee-courante', _vol(agg['exits_hl']))
+            if net:
+                samd = _e(sp, 'sorties-avec-paiement-droits')
+                _ev(samd, 'sorties-avec-paiement-annee-courante', _vol(net))
+            if agg['loss_hl']:
+                ssp = _e(sp, 'sorties-sans-paiement-droits')
+                _ev(ssp, 'autres-sorties', _vol(agg['loss_hl']))
 
         _ev(bs, 'stock-fin-periode', _vol_stock(agg['stock_closing_hl']))
-        if agg['notes']:
-            _ev(p, 'observations', agg['notes'][:512])
 
     def _produit_da(self, parent, agg):
         """
         Balance droits acquittés (DA).
         Mapping :
           entries_hl → achats
-          exits_hl   → ventes
+          exits_hl − pertes → ventes
+          pertes            → autres-sorties
         """
         cat = agg['category']
         p = _e(parent, 'produit')
-        _ev(p, 'libelle-personnalise', (cat.name or '')[:200])
+        _ev(p, 'libelle-personnalise', self._libelle(cat))
         _ev(p, 'libelle-fiscal', cat.libelle_fiscal_dti)
         if agg['avg_degree'] and agg['avg_degree'] > 0.5:
             _ev(p, 'tav', f'{agg["avg_degree"]:.2f}')
+
+        # XSD : observations AVANT balance-stock
+        obs = self._observations(agg)
+        if obs:
+            _ev(p, 'observations', obs)
 
         bs = _e(p, 'balance-stock')
         _ev(bs, 'stock-debut-periode', _vol_stock(agg['stock_opening_hl']))
@@ -208,13 +255,15 @@ class BreweryDrmDti(models.AbstractModel):
             ep = _e(bs, 'entrees-periode')
             _ev(ep, 'achats', _vol(agg['entries_hl']))
 
-        if agg['exits_hl']:
+        net = max(agg['exits_hl'] - agg['loss_hl'], 0.0)
+        if net or agg['loss_hl']:
             sp = _e(bs, 'sorties-periode')
-            _ev(sp, 'ventes', _vol(agg['exits_hl']))
+            if net:
+                _ev(sp, 'ventes', _vol(net))
+            if agg['loss_hl']:
+                _ev(sp, 'autres-sorties', _vol(agg['loss_hl']))
 
         _ev(bs, 'stock-fin-periode', _vol_stock(agg['stock_closing_hl']))
-        if agg['notes']:
-            _ev(p, 'observations', agg['notes'][:512])
 
     def _to_xml(self, root):
         raw = ET.tostring(root, encoding='unicode')

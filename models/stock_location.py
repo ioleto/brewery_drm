@@ -13,6 +13,7 @@ class StockLocation(models.Model):
         - Stock bouteilles prêtes vente  → acquitté
         - Réception matières premières   → none (ou suspensif selon config)
         - Zone expédition / clients      → none (externe)
+        - Casse, fûts/bouteilles détruits → perte (retire les droits)
     """
     _inherit = 'stock.location'
 
@@ -21,6 +22,7 @@ class StockLocation(models.Model):
             ('none', 'Hors zone accise'),
             ('suspensif', 'Dépôt suspensif (HD)'),
             ('acquitte', 'Droits acquittés (DA)'),
+            ('perte', 'Pertes (casse, destruction)'),
         ],
         string='Zone douanière',
         default='none',
@@ -28,6 +30,9 @@ class StockLocation(models.Model):
             'Définit le statut douanier de cet emplacement :\n'
             '• Hors zone accise : flux non suivi (matières premières, emballages…)\n'
             '• Dépôt suspensif : bière en cours de production/garde (fermenteurs, tanks) — Hors Droits\n'
-            '• Droits acquittés : stock bouteilles prêtes à la vente — DA payés à ce stade'
+            '• Droits acquittés : stock bouteilles prêtes à la vente — DA payés à ce stade\n'
+            '• Pertes : casse, fût ou bouteille détruit. Un mouvement vers cet emplacement '
+            'retire le volume de la base taxable de la DRM (déclaré en « autres sorties »). '
+            "L'emplacement virtuel de rebut d'Odoo peut aussi être configuré ainsi."
         ),
     )
