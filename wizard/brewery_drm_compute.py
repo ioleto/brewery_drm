@@ -76,7 +76,9 @@ class BreweryDrmComputeWizard(models.TransientModel):
 
         # Après filtrage selon la méthode comptable, vérifier si des lignes existent
         if not aggregated:
-            if accounting_method == 'bottling_only':
+            # Des avertissements de pertes (retour orphelin, perte ignorée…)
+            # doivent rester visibles : on ne lève pas d'erreur dans ce cas.
+            if accounting_method == 'bottling_only' or report_lines:
                 # Aucun embouteillage ce mois-ci : comportement normal
                 period.write({'state': 'computed', 'loss_report': loss_report})
                 return {

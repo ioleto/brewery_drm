@@ -18,7 +18,7 @@
                 <field name="date_to"/>
                 <field name="total_entries_hl" string="Entrées (HL)" digits="[12,4]"/>
                 <field name="total_exits_hl" string="Sorties (HL)" digits="[12,4]"/>
-                <field name="total_da_base" string="VAP (HLap)" digits="[12,4]"/>
+                <field name="total_da_base" string="Base DA (HL×°)" digits="[12,4]"/>
                 <field name="total_da_amount" string="DA dû (€)" digits="[12,2]"/>
                 <field name="state" widget="badge"
                        decoration-success="state == 'exported'"

@@ -75,7 +75,7 @@ class BreweryExciseCategory(models.Model):
             ('BIERE_SUP_2_8_PETITE_BRASSERIE_200000_PREMIX', 'Bière > 2,8° vol. — petite brasserie ≤ 200 000 hl — prémix'),
         ],
         string='Libellé fiscal DTI+',
-        help='Libellé fiscal EXACT du XSD CIEL v1.0.24 (douane.gouv.fr).\n'
+        help='Libellé fiscal EXACT du XSD CIEL v1.0.25 (douane.gouv.fr).\n'
              'Pour une petite brasserie artisanale ≤ 200 000 hl/an brassant des bières > 2,8° :\n'
              '→ BIERE_SUP_2_8_PETITE_BRASSERIE_200000\n'
              'ATTENTION : toute valeur incorrecte entraîne le rejet intégral du fichier par CIEL.',
@@ -105,12 +105,11 @@ class BreweryExciseCategory(models.Model):
                     f'supérieur au degré minimum ({rec.degree_min}°).'
                 )
 
-    def name_get(self):
-        result = []
+    # Odoo ≥ 17 : name_get() n'est plus appelé, on surcharge display_name.
+    @api.depends('name', 'degree_min', 'degree_max')
+    def _compute_display_name(self):
         for rec in self:
             if rec.degree_max:
-                label = f'{rec.name} ({rec.degree_min}–{rec.degree_max}°)'
+                rec.display_name = f'{rec.name} ({rec.degree_min}–{rec.degree_max}°)'
             else:
-                label = f'{rec.name} (> {rec.degree_min}°)'
-            result.append((rec.id, label))
-        return result
+                rec.display_name = f'{rec.name} (> {rec.degree_min}°)'

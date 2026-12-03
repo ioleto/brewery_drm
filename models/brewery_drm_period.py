@@ -147,13 +147,12 @@ class BreweryDrmPeriod(models.Model):
         return super().create(vals_list)
 
     # ── Contraintes ────────────────────────────────────────────────────
-    _sql_constraints = [
-        (
-            'unique_period_company',
-            'UNIQUE(date_from, date_to, company_id)',
-            'Une DRM existe déjà pour cette période et cette société.',
-        ),
-    ]
+    # Odoo 19 : _sql_constraints n'est plus lu (simple avertissement au
+    # chargement) ; il faut déclarer un models.Constraint.
+    _unique_period_company = models.Constraint(
+        'UNIQUE(date_from, date_to, company_id)',
+        'Une DRM existe déjà pour cette période et cette société.',
+    )
 
     def _check_state(self, allowed_states):
         for rec in self:

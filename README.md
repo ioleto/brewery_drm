@@ -12,3 +12,13 @@ Un mouvement de stock vers cet emplacement (fût ou bouteille cassé, bière dé
 
 Dans le DTI+, les pertes sont déclarées en `autres-sorties` (HD et DA) avec une observation générée automatiquement (RG18).
 L'emplacement virtuel de rebut d'Odoo peut aussi être configuré en zone « Pertes ».
+
+## Tests
+
+Tests Odoo (`tests/`, tag `post_install`) : zone « Pertes » (scénarios A à F, rebut Odoo), export DTI+ validé contre le XSD officiel v1.0.25 (`tests/data/`, téléchargé sur douane.gouv.fr) et export Excel.
+
+```bash
+odoo -d <base_de_test> -u brewery_drm --test-tags /brewery_drm --stop-after-init --http-port=8070
+```
+
+À lancer sur une **copie** de la base, jamais en production.

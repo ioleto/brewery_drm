@@ -21,7 +21,7 @@ class ProductTemplate(models.Model):
         digits=(5, 2),
         help='Titre alcoométrique volumique acquis (TAV) en degrés. '
              'Ex : 5.5 pour une bière à 5,5°. '
-             'Utilisé pour calculer les HLap (HL × degré / 100).',
+             'Utilisé pour la base DA bière : HL × degré (sans division par 100).',
     )
     volume_per_unit = fields.Float(
         string='Volume par unité (L)',

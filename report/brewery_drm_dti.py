@@ -1,11 +1,12 @@
 import base64
+import re
 from collections import OrderedDict
 from xml.etree import ElementTree as ET
 from xml.dom import minidom
 from odoo import fields, models
 from odoo.exceptions import UserError
 
-# Namespace officiel CIEL DTI+ (XSD v1.0.24 — novembre 2025)
+# Namespace officiel CIEL DTI+ (XSD v1.0.25 — avril 2026)
 NS = 'http://douane.finances.gouv.fr/app/ciel/dtiplus/v1'
 NSP = '{' + NS + '}'
 
@@ -24,6 +25,26 @@ def _vol_stock(v):
 MAX_LIBELLE = 100      # libelle-personnalise
 MAX_OBSERVATIONS = 250  # observations
 
+# NumeroAcciseType (XSD) : 2 lettres + 11 alphanumériques
+NUM_ACCISE_RE = re.compile(r'^[A-Za-z]{2}[0-9A-Za-z]{11}$')
+
+
+def _xsd_text(value, max_len):
+    """
+    Texte libre XSD (libelle-personnalise, observations) : le motif du XSD
+    interdit la chaîne « CDATA » ; longueur maximale `max_len` caractères.
+    """
+    text = (value or '').replace('CDATA', 'C-DATA')
+    return text[:max_len]
+
+
+def _tav(degree):
+    """tavType : décimal à 2 décimales, 0,5 < x < 100 ; None si hors bornes."""
+    tav = round(float(degree or 0.0), 2)
+    if 0.5 < tav < 100:
+        return f'{tav:.2f}'
+    return None
+
 
 def _e(parent, tag):
     return ET.SubElement(parent, NSP + tag)
@@ -39,7 +60,8 @@ class BreweryDrmDti(models.AbstractModel):
     """
     Export XML DTI+ pour import dans CIEL (portail douanes françaises).
 
-    Conforme au XSD v1.0.24 / documentation fonctionnelle v18 (nov. 2025).
+    Conforme au XSD v1.0.25 / documentation fonctionnelle v19 (avril 2026),
+    validé par les tests (tests/data/ciel-dti-plus_v1.0.25.xsd).
     Namespace : http://douane.finances.gouv.fr/app/ciel/dtiplus/v1
 
     Pertes (emplacements de zone « Pertes ») : déclarées en « autres-sorties »
@@ -64,7 +86,7 @@ class BreweryDrmDti(models.AbstractModel):
                 'Paramètres → Sociétés → onglet "Contributions indirectes".'
             )
         num = company.numero_agrement_accise.strip()
-        if len(num) != 13:
+        if not NUM_ACCISE_RE.match(num):
             raise UserError(
                 f'Le numéro d\'agrément "{num}" doit faire exactement 13 caractères '
                 f'(2 lettres + 11 alphanumériques, ex : FR00012345678).'
@@ -172,7 +194,7 @@ class BreweryDrmDti(models.AbstractModel):
     @staticmethod
     def _libelle(cat):
         """libelle-personnalise : 1 à 100 caractères (XSD)."""
-        return (cat.name or cat.libelle_fiscal_dti or '')[:MAX_LIBELLE]
+        return _xsd_text(cat.name or cat.libelle_fiscal_dti, MAX_LIBELLE)
 
     @staticmethod
     def _observations(agg):
@@ -187,7 +209,7 @@ class BreweryDrmDti(models.AbstractModel):
             )
         if agg['notes']:
             parts.append(agg['notes'])
-        return ' | '.join(parts)[:MAX_OBSERVATIONS]
+        return _xsd_text(' | '.join(parts), MAX_OBSERVATIONS)
 
     def _produit_hd(self, parent, agg):
         """
@@ -201,8 +223,9 @@ class BreweryDrmDti(models.AbstractModel):
         p = _e(parent, 'produit')
         _ev(p, 'libelle-personnalise', self._libelle(cat))
         _ev(p, 'libelle-fiscal', cat.libelle_fiscal_dti)
-        if agg['avg_degree'] and agg['avg_degree'] > 0.5:
-            _ev(p, 'tav', f'{agg["avg_degree"]:.2f}')
+        tav = _tav(agg['avg_degree'])
+        if tav:
+            _ev(p, 'tav', tav)
 
         # XSD : observations AVANT balance-stock
         obs = self._observations(agg)
@@ -240,8 +263,9 @@ class BreweryDrmDti(models.AbstractModel):
         p = _e(parent, 'produit')
         _ev(p, 'libelle-personnalise', self._libelle(cat))
         _ev(p, 'libelle-fiscal', cat.libelle_fiscal_dti)
-        if agg['avg_degree'] and agg['avg_degree'] > 0.5:
-            _ev(p, 'tav', f'{agg["avg_degree"]:.2f}')
+        tav = _tav(agg['avg_degree'])
+        if tav:
+            _ev(p, 'tav', tav)
 
         # XSD : observations AVANT balance-stock
         obs = self._observations(agg)
