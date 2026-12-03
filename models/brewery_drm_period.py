@@ -82,6 +82,14 @@ class BreweryDrmPeriod(models.Model):
         store=True,
         digits=(12, 4),
     )
+    total_loss_hl = fields.Float(
+        string='Total pertes (HL)',
+        compute='_compute_totals',
+        store=True,
+        digits=(12, 4),
+        help='Volumes envoyés vers un emplacement « Pertes » : '
+             'exclus de la base taxable.',
+    )
     total_da_base = fields.Float(
         string='Base DA totale (HL×°)',
         compute='_compute_totals',
@@ -95,6 +103,14 @@ class BreweryDrmPeriod(models.Model):
         digits=(12, 2),
     )
 
+    loss_report = fields.Text(
+        string='Compte rendu des pertes',
+        readonly=True,
+        copy=False,
+        help='Rempli par le calcul : pertes déduites de la base taxable et '
+             'points à vérifier (pertes sur du stock dont les droits ont '
+             'déjà été acquittés lors d\'une période précédente).',
+    )
     notes = fields.Text(string='Observations / Commentaires douanes')
     exported_on = fields.Datetime(string='Date d\'export', readonly=True, copy=False)
 
@@ -109,12 +125,13 @@ class BreweryDrmPeriod(models.Model):
             else:
                 rec.display_name = rec.name or '/'
 
-    @api.depends('line_ids.entries_hl', 'line_ids.exits_hl',
+    @api.depends('line_ids.entries_hl', 'line_ids.exits_hl', 'line_ids.loss_hl',
                  'line_ids.da_base', 'line_ids.da_amount')
     def _compute_totals(self):
         for rec in self:
             rec.total_entries_hl = sum(rec.line_ids.mapped('entries_hl'))
             rec.total_exits_hl = sum(rec.line_ids.mapped('exits_hl'))
+            rec.total_loss_hl = sum(rec.line_ids.mapped('loss_hl'))
             rec.total_da_base = sum(rec.line_ids.mapped('da_base'))
             rec.total_da_amount = sum(rec.line_ids.mapped('da_amount'))
 
@@ -130,13 +147,12 @@ class BreweryDrmPeriod(models.Model):
         return super().create(vals_list)
 
     # ── Contraintes ────────────────────────────────────────────────────
-    _sql_constraints = [
-        (
-            'unique_period_company',
-            'UNIQUE(date_from, date_to, company_id)',
-            'Une DRM existe déjà pour cette période et cette société.',
-        ),
-    ]
+    # Odoo 19 : _sql_constraints n'est plus lu (simple avertissement au
+    # chargement) ; il faut déclarer un models.Constraint.
+    _unique_period_company = models.Constraint(
+        'UNIQUE(date_from, date_to, company_id)',
+        'Une DRM existe déjà pour cette période et cette société.',
+    )
 
     def _check_state(self, allowed_states):
         for rec in self:

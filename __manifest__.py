@@ -1,6 +1,6 @@
 {
     'name': 'Brewery DRM',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.0',
     'summary': 'Comptabilité matière & DRM brasserie — Douanes françaises',
     'description': """
 Gestion de la Déclaration Récapitulative Mensuelle (DRM) pour les brasseries artisanales françaises.
@@ -11,6 +11,7 @@ Fonctionnalités :
 - Calcul automatique des DRM mensuelles depuis les mouvements de stock Odoo
 - Traçabilité des lots par fermenteur et par format de bouteille
 - Export Excel au format comptabilité matière (conforme CIEL / douanes françaises)
+- Emplacement « Pertes » : casse, fût ou bouteille détruit → volume retiré de la base taxable
 
 Formule bière France : DA (€) = HL × degré × taux (€/hl/degré)
     """,

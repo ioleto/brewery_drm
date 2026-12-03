@@ -18,7 +18,7 @@
                 <field name="date_to"/>
                 <field name="total_entries_hl" string="Entrées (HL)" digits="[12,4]"/>
                 <field name="total_exits_hl" string="Sorties (HL)" digits="[12,4]"/>
-                <field name="total_da_base" string="VAP (HLap)" digits="[12,4]"/>
+                <field name="total_da_base" string="Base DA (HL×°)" digits="[12,4]"/>
                 <field name="total_da_amount" string="DA dû (€)" digits="[12,2]"/>
                 <field name="state" widget="badge"
                        decoration-success="state == 'exported'"
@@ -81,11 +81,19 @@
                         <group string="Totaux période">
                             <field name="total_entries_hl" readonly="1" digits="[12,4]"/>
                             <field name="total_exits_hl" readonly="1" digits="[12,4]"/>
+                            <field name="total_loss_hl" readonly="1" digits="[12,4]"/>
                             <field name="total_da_base" readonly="1" digits="[12,4]"/>
                             <field name="total_da_amount" readonly="1" digits="[12,2]"
                                    class="fw-bold text-danger"/>
                         </group>
                     </group>
+
+                    <!-- Compte rendu des pertes -->
+                    <div class="alert alert-warning" role="alert"
+                         invisible="not loss_report">
+                        <strong>Pertes</strong> — volumes retirés de la base taxable :
+                        <field name="loss_report" readonly="1" nolabel="1"/>
+                    </div>
 
                     <!-- Bannière export -->
                     <div class="alert alert-success" role="alert"
@@ -109,6 +117,7 @@
                                     <field name="stock_opening_hl" optional="show" digits="[12,4]"/>
                                     <field name="entries_hl" optional="show" digits="[12,4]"/>
                                     <field name="exits_hl" optional="show" digits="[12,4]"/>
+                                    <field name="loss_hl" optional="show" digits="[12,4]"/>
                                     <field name="stock_closing_hl" optional="show" digits="[12,4]"
                                            readonly="1"/>
                                     <field name="avg_degree" optional="show" digits="[5,2]"/>

@@ -104,7 +104,7 @@ class BreweryDrmExcel(models.AbstractModel):
         wh = period.warehouse_id
         month_label = period.date_from.strftime('%B %Y').capitalize()
 
-        ws.merge_range(row_start, 0, row_start, 10,
+        ws.merge_range(row_start, 0, row_start, 11,
             f'COMPTABILITÉ MATIÈRE — DÉCLARATION RÉCAPITULATIVE MENSUELLE — {month_label}',
             fmt['title'])
 
@@ -146,7 +146,7 @@ class BreweryDrmExcel(models.AbstractModel):
 
     def _write_table_hd(self, ws, fmt, period, start_row):
         """Tableau Droits Suspendus — une ligne par lot."""
-        ws.merge_range(start_row, 0, start_row, 10,
+        ws.merge_range(start_row, 0, start_row, 11,
             '🟡  DROITS SUSPENDUS (HD) — Fermenteurs / Tanks',
             fmt['section_hd'])
         row = start_row + 1
@@ -154,8 +154,8 @@ class BreweryDrmExcel(models.AbstractModel):
         headers = [
             'N° Lot', 'Produit', 'Catégorie d\'accise',
             'Stock ouv. (HL)', 'Entrées (HL)', 'Sorties (HL)',
-            'Stock clôt. (HL)', 'Degré (°)', 'Base DA\n(HL × °)',
-            'Taux\n(€/hl/°)', 'DA dû (€)',
+            'Dont pertes (HL)', 'Stock clôt. (HL)', 'Degré (°)',
+            'Base DA\n(HL × °)', 'Taux\n(€/hl/°)', 'DA dû (€)',
         ]
         ws.set_row(row, 36)
         for col, h in enumerate(headers):
@@ -177,11 +177,12 @@ class BreweryDrmExcel(models.AbstractModel):
             ws.write(row, 3, line.stock_opening_hl, fmt['n_hd'])
             ws.write(row, 4, line.entries_hl, fmt['n_hd'])
             ws.write(row, 5, line.exits_hl, fmt['n_hd'])
-            ws.write(row, 6, line.stock_closing_hl, fmt['n_hd'])
-            ws.write(row, 7, line.avg_degree if line.avg_degree else '', fmt['n_hd'])
-            ws.write(row, 8, line.da_base if line.da_base else '', fmt['n_hd'])
-            ws.write(row, 9, cat.rate_per_hl_degree if line.da_base else '', fmt['n_hd'])
-            ws.write(row, 10, line.da_amount if line.da_amount else '', fmt['eur_hd'])
+            ws.write(row, 6, line.loss_hl if line.loss_hl else '', fmt['n_hd'])
+            ws.write(row, 7, line.stock_closing_hl, fmt['n_hd'])
+            ws.write(row, 8, line.avg_degree if line.avg_degree else '', fmt['n_hd'])
+            ws.write(row, 9, line.da_base if line.da_base else '', fmt['n_hd'])
+            ws.write(row, 10, cat.rate_per_hl_degree if line.da_base else '', fmt['n_hd'])
+            ws.write(row, 11, line.da_amount if line.da_amount else '', fmt['eur_hd'])
             row += 1
 
         # Totaux HD
@@ -190,16 +191,17 @@ class BreweryDrmExcel(models.AbstractModel):
             ws.write_blank(row, c, None, fmt['tot_lbl_hd'])
         ws.write(row, 4, sum(hd_lines.mapped('entries_hl')), fmt['tot_hd'])
         ws.write(row, 5, sum(hd_lines.mapped('exits_hl')), fmt['tot_hd'])
-        ws.write(row, 6, sum(hd_lines.mapped('stock_closing_hl')), fmt['tot_hd'])
-        ws.write_blank(row, 7, None, fmt['tot_hd'])
-        ws.write(row, 8, sum(hd_lines.mapped('da_base')), fmt['tot_hd'])
-        ws.write_blank(row, 9, None, fmt['tot_hd'])
-        ws.write(row, 10, sum(hd_lines.mapped('da_amount')), fmt['tot_eur_hd'])
+        ws.write(row, 6, sum(hd_lines.mapped('loss_hl')), fmt['tot_hd'])
+        ws.write(row, 7, sum(hd_lines.mapped('stock_closing_hl')), fmt['tot_hd'])
+        ws.write_blank(row, 8, None, fmt['tot_hd'])
+        ws.write(row, 9, sum(hd_lines.mapped('da_base')), fmt['tot_hd'])
+        ws.write_blank(row, 10, None, fmt['tot_hd'])
+        ws.write(row, 11, sum(hd_lines.mapped('da_amount')), fmt['tot_eur_hd'])
         return row + 2
 
     def _write_table_da(self, ws, fmt, period, start_row):
         """Tableau Droits Acquittés — une ligne par lot."""
-        ws.merge_range(start_row, 0, start_row, 10,
+        ws.merge_range(start_row, 0, start_row, 11,
             '🟢  DROITS ACQUITTÉS (DA) — Stock bouteilles / fûts',
             fmt['section_da'])
         row = start_row + 1
@@ -207,7 +209,8 @@ class BreweryDrmExcel(models.AbstractModel):
         headers = [
             'N° Lot', 'Produit', 'Catégorie d\'accise',
             'Stock ouv. (HL)', 'Entrées (HL)', 'Sorties (HL)',
-            'Stock clôt. (HL)', 'Degré (°)', '—', '—', '—',
+            'Dont pertes (HL)', 'Stock clôt. (HL)', 'Degré (°)',
+            '—', '—', '—',
         ]
         ws.set_row(row, 36)
         for col, h in enumerate(headers):
@@ -229,11 +232,12 @@ class BreweryDrmExcel(models.AbstractModel):
             ws.write(row, 3, line.stock_opening_hl, fmt['n_da'])
             ws.write(row, 4, line.entries_hl, fmt['n_da'])
             ws.write(row, 5, line.exits_hl, fmt['n_da'])
-            ws.write(row, 6, line.stock_closing_hl, fmt['n_da'])
-            ws.write(row, 7, line.avg_degree if line.avg_degree else '', fmt['n_da'])
-            ws.write(row, 8, '(pas de DA)', fmt['c_da'])
-            ws.write_blank(row, 9, None, fmt['c_da'])
+            ws.write(row, 6, line.loss_hl if line.loss_hl else '', fmt['n_da'])
+            ws.write(row, 7, line.stock_closing_hl, fmt['n_da'])
+            ws.write(row, 8, line.avg_degree if line.avg_degree else '', fmt['n_da'])
+            ws.write(row, 9, '(pas de DA)', fmt['c_da'])
             ws.write_blank(row, 10, None, fmt['c_da'])
+            ws.write_blank(row, 11, None, fmt['c_da'])
             row += 1
 
         # Totaux DA
@@ -242,8 +246,9 @@ class BreweryDrmExcel(models.AbstractModel):
             ws.write_blank(row, c, None, fmt['tot_lbl_da'])
         ws.write(row, 4, sum(da_lines.mapped('entries_hl')), fmt['tot_da'])
         ws.write(row, 5, sum(da_lines.mapped('exits_hl')), fmt['tot_da'])
-        ws.write(row, 6, sum(da_lines.mapped('stock_closing_hl')), fmt['tot_da'])
-        for c in range(7, 11):
+        ws.write(row, 6, sum(da_lines.mapped('loss_hl')), fmt['tot_da'])
+        ws.write(row, 7, sum(da_lines.mapped('stock_closing_hl')), fmt['tot_da'])
+        for c in range(8, 12):
             ws.write_blank(row, c, None, fmt['tot_da'])
         return row + 2
 
@@ -254,10 +259,10 @@ class BreweryDrmExcel(models.AbstractModel):
         ws.set_column('A:A', 14)   # Lot
         ws.set_column('B:B', 22)   # Produit
         ws.set_column('C:C', 28)   # Catégorie
-        ws.set_column('D:H', 13)   # Volumes + degré
-        ws.set_column('I:I', 14)   # Base DA
-        ws.set_column('J:J', 12)   # Taux
-        ws.set_column('K:K', 14)   # DA dû
+        ws.set_column('D:I', 13)   # Volumes + pertes + degré
+        ws.set_column('J:J', 14)   # Base DA
+        ws.set_column('K:K', 12)   # Taux
+        ws.set_column('L:L', 14)   # DA dû
 
         # Bloc en-tête
         next_row = self._write_doc_header(ws, fmt, period, row_start=0)
@@ -269,9 +274,18 @@ class BreweryDrmExcel(models.AbstractModel):
         next_row = self._write_table_da(ws, fmt, period, next_row)
 
         # Grand total global
-        ws.write(next_row, 9, 'TOTAL DA DÛ (mois) :', fmt['grand_lbl'])
-        ws.write(next_row, 10, period.total_da_amount, fmt['grand_total'])
+        ws.write(next_row, 10, 'TOTAL DA DÛ (mois) :', fmt['grand_lbl'])
+        ws.write(next_row, 11, period.total_da_amount, fmt['grand_total'])
         next_row += 2
+
+        # Pertes : compte rendu du calcul (volumes retirés de la base taxable)
+        if period.loss_report:
+            ws.write(next_row, 0, 'PERTES (casse, destruction)', fmt['header_doc'])
+            next_row += 1
+            for text in period.loss_report.split('\n'):
+                ws.write(next_row, 0, text, fmt['subtitle'])
+                next_row += 1
+            next_row += 1
 
         ws.write(next_row, 0,
             f'Exporté le {fields.Datetime.now().strftime("%d/%m/%Y à %H:%M")} — '
@@ -288,23 +302,26 @@ class BreweryDrmExcel(models.AbstractModel):
         month_label = period.date_from.strftime('%B %Y').capitalize()
 
         ws.set_column('A:A', 32)
-        ws.set_column('B:F', 16)
+        ws.set_column('B:G', 16)
 
         next_row = self._write_doc_header(ws, fmt, period, row_start=0)
 
-        headers = ['Catégorie', 'Sorties HD (HL)', 'Degré (°)', 'Base (HL×°)', 'Taux (€/hl/°)', 'DA dû (€)']
+        headers = ['Catégorie', 'Sorties taxées HD (HL)', 'Pertes (HL)', 'Degré (°)',
+                   'Base (HL×°)', 'Taux (€/hl/°)', 'DA dû (€)']
         ws.set_row(next_row, 30)
         for col, h in enumerate(headers):
             ws.write(next_row, col, h, fmt['h_recap'])
         row = next_row + 1
 
         by_cat = {}
-        for line in period.line_ids.filtered(lambda l: l.zone_type == 'suspensif' and l.da_amount):
+        for line in period.line_ids.filtered(
+                lambda l: l.zone_type == 'suspensif' and (l.da_amount or l.loss_hl)):
             cat = line.excise_category_id
             if cat.id not in by_cat:
                 by_cat[cat.id] = {'name': cat.name, 'rate': cat.rate_per_hl_degree,
-                                   'exits': 0.0, 'base': 0.0, 'da': 0.0, 'degree': 0.0}
-            by_cat[cat.id]['exits'] += line.exits_hl
+                                   'exits': 0.0, 'loss': 0.0, 'base': 0.0, 'da': 0.0}
+            by_cat[cat.id]['exits'] += line.net_exits_hl
+            by_cat[cat.id]['loss'] += line.loss_hl
             by_cat[cat.id]['base'] += line.da_base
             by_cat[cat.id]['da'] += line.da_amount
 
@@ -312,18 +329,19 @@ class BreweryDrmExcel(models.AbstractModel):
             avg_deg = data['base'] / data['exits'] if data['exits'] else 0
             ws.write(row, 0, data['name'], fmt['c_recap'])
             ws.write(row, 1, data['exits'], fmt['n_recap'])
-            ws.write(row, 2, avg_deg, fmt['n_recap'])
-            ws.write(row, 3, data['base'], fmt['n_recap'])
-            ws.write(row, 4, data['rate'], fmt['n_recap'])
-            ws.write(row, 5, data['da'], fmt['e_recap'])
+            ws.write(row, 2, data['loss'], fmt['n_recap'])
+            ws.write(row, 3, avg_deg, fmt['n_recap'])
+            ws.write(row, 4, data['base'], fmt['n_recap'])
+            ws.write(row, 5, data['rate'], fmt['n_recap'])
+            ws.write(row, 6, data['da'], fmt['e_recap'])
             row += 1
 
         ws.write(row, 0, 'TOTAL DA DÛ CE MOIS', fmt['grand_lbl'])
-        for c in range(1, 5):
+        for c in range(1, 6):
             ws.write_blank(row, c, None, fmt['grand_lbl'])
-        ws.write(row, 5, period.total_da_amount, fmt['grand_total'])
+        ws.write(row, 6, period.total_da_amount, fmt['grand_total'])
         row += 2
-        ws.merge_range(row, 0, row, 5,
+        ws.merge_range(row, 0, row, 6,
             '⚠ Document de gestion. Saisie obligatoire sur CIEL (pro.douane.gouv.fr) avant le 10 du mois suivant.',
             fmt['subtitle'])
 
