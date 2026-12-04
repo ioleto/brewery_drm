@@ -1,9 +1,15 @@
 from collections import defaultdict
+from datetime import timedelta
+
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
 # Seuil sous lequel un volume (HL) est considéré comme nul.
 EPS = 1e-9
+
+# Fenêtre (jours après la fin de période) pour signaler une perte saisie
+# après la clôture du mois.
+LATE_LOSS_DAYS = 45
 
 
 class BreweryDrmComputeWizard(models.TransientModel):
@@ -50,10 +56,13 @@ class BreweryDrmComputeWizard(models.TransientModel):
         accounting_method = period.company_id.brewery_drm_accounting_method or 'all_moves'
         
         if not moves:
-            if accounting_method == 'bottling_only':
+            hints = self._late_loss_hints()
+            if accounting_method == 'bottling_only' or hints:
                 # En mode "embouteillage uniquement", une DRM vide est normal
-                # (aucun embouteillage ce mois-ci)
-                period.write({'state': 'computed'})
+                # (aucun embouteillage ce mois-ci). Les pertes saisies après
+                # la fin du mois restent signalées.
+                period.write({'state': 'computed',
+                              'loss_report': '\n'.join(hints) or False})
                 return {
                     'type': 'ir.actions.act_window',
                     'res_model': 'brewery.drm.period',
@@ -72,6 +81,7 @@ class BreweryDrmComputeWizard(models.TransientModel):
                 )
 
         aggregated, report_lines = self._aggregate_moves(moves)
+        report_lines = report_lines + self._late_loss_hints()
         loss_report = '\n'.join(report_lines) or False
 
         # Après filtrage selon la méthode comptable, vérifier si des lignes existent
@@ -132,12 +142,27 @@ class BreweryDrmComputeWizard(models.TransientModel):
             'target': 'current',
         }
 
-    def _get_excise_moves(self):
+    def _period_bounds(self):
+        """Bornes datetime (incluses) de la période : du 1er à 00:00:00 au dernier jour à 23:59:59."""
         period = self.period_id
+        dt_from = fields.Datetime.from_string(str(period.date_from))
+        dt_to = fields.Datetime.from_string(str(period.date_to) + ' 23:59:59')
+        return dt_from, dt_to
+
+    def _get_excise_moves(self):
+        """
+        Mouvements de la période : date de rattachement DRM dans la période,
+        ou, à défaut de date de rattachement, date réelle dans la période.
+        """
+        period = self.period_id
+        dt_from, dt_to = self._period_bounds()
         domain = [
             ('state', '=', 'done'),
-            ('date', '>=', fields.Datetime.from_string(str(period.date_from))),
-            ('date', '<=', fields.Datetime.from_string(str(period.date_to) + ' 23:59:59')),
+            '|',
+            '&', ('brewery_drm_date', '>=', period.date_from),
+                 ('brewery_drm_date', '<=', period.date_to),
+            '&', ('brewery_drm_date', '=', False),
+                 '&', ('date', '>=', dt_from), ('date', '<=', dt_to),
             ('product_id.is_excise_product', '=', True),
             ('product_id.excise_category_id', '!=', False),
             '|',
@@ -145,6 +170,40 @@ class BreweryDrmComputeWizard(models.TransientModel):
             ('location_dest_id.excise_zone', 'in', ['suspensif', 'acquitte']),
         ]
         return self.env['stock.move.line'].search(domain)
+
+    def _late_loss_hints(self):
+        """
+        Pertes saisies APRÈS la fin de la période (jusqu'à LATE_LOSS_DAYS
+        jours) et sans date de rattachement DRM : elles relèvent de la DRM
+        de leur mois réel. On les signale seulement ; le rattachement à
+        cette période reste un choix manuel de l'utilisateur.
+        """
+        _dt_from, dt_to = self._period_bounds()
+        smls = self.env['stock.move.line'].search([
+            ('state', '=', 'done'),
+            ('brewery_drm_date', '=', False),
+            ('date', '>', dt_to),
+            ('date', '<=', dt_to + timedelta(days=LATE_LOSS_DAYS)),
+            ('product_id.is_excise_product', '=', True),
+            ('product_id.excise_category_id', '!=', False),
+            ('location_dest_id.excise_zone', '=', 'perte'),
+            ('location_id.excise_zone', 'in', ['suspensif', 'acquitte']),
+        ], order='date, id')
+
+        grouped = defaultdict(float)
+        for sml in smls:
+            day = fields.Datetime.context_timestamp(self, sml.date).date()
+            grouped[(day, sml.product_id, sml.lot_id)] += self._qty_to_hl(sml)
+
+        hints = []
+        for (day, product, lot), qty_hl in grouped.items():
+            hints.append(
+                f'ℹ Lot {lot.name or "sans lot"} ({product.display_name}) : '
+                f'{self._fmt_hl(qty_hl)} transférés vers « Pertes » le '
+                f'{day.strftime("%d/%m/%Y")}, après la fin de la période : non comptés '
+                f'dans cette DRM. Pour les rattacher, renseigne leur date de rattachement '
+                f'DRM dans Inventaire → Douanes / DRM → Pertes, puis recalcule.')
+        return hints
 
     def _qty_to_hl(self, sml):
         """Convertit qty en HL selon l'unité du produit."""
@@ -319,6 +378,10 @@ class BreweryDrmComputeWizard(models.TransientModel):
             da_keys = [k for k in aggregated
                        if k[0] == cat_id and k[1] == 'acquitte'
                        and self._lot_group(lot_names, k[2]) == group]
+            # Plusieurs produits peuvent porter le même nom de lot (cuve,
+            # bouteilles, fûts) : on réduit en priorité le lot exact.
+            hd_keys.sort(key=lambda k: k[2] != lot_id)
+            da_keys.sort(key=lambda k: k[2] != lot_id)
             hd_avail = sum(max(aggregated[k]['exits_hl'] - aggregated[k]['loss_hl'], 0.0)
                            for k in hd_keys)
             da_avail = sum(aggregated[k]['entries_hl'] for k in da_keys)

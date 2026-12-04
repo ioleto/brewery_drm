@@ -13,6 +13,12 @@
               action="action_brewery_drm_period"
               sequence="10"/>
 
+    <menuitem id="menu_brewery_drm_losses"
+              name="Pertes"
+              parent="menu_brewery_drm_root"
+              action="action_brewery_drm_losses"
+              sequence="15"/>
+
     <menuitem id="menu_brewery_excise_config"
               name="Catégories d'accise"
               parent="menu_brewery_drm_root"
