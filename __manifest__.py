@@ -1,6 +1,6 @@
 {
     'name': 'Brewery DRM',
-    'version': '19.0.1.1.0',
+    'version': '19.0.1.2.0',
     'summary': 'Comptabilité matière & DRM brasserie — Douanes françaises',
     'description': """
 Gestion de la Déclaration Récapitulative Mensuelle (DRM) pour les brasseries artisanales françaises.
@@ -28,6 +28,7 @@ Formule bière France : DA (€) = HL × degré × taux (€/hl/degré)
         'views/stock_location_views.xml',
         'views/brewery_drm_period_views.xml',
         'views/res_company_views.xml',
+        'views/stock_move_line_views.xml',
         'views/menu.xml',
     ],
     'images': ['static/description/icon.png'],
